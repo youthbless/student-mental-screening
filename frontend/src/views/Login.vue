@@ -1,0 +1,105 @@
+<template>
+  <div class="login-page">
+    <el-card class="login-card">
+      <h2 class="title">学生心理状态辅助筛查与预警系统</h2>
+      <p class="subtitle">基于大语言模型的心理健康辅助筛查平台</p>
+      <el-form :model="form" @submit.prevent="onSubmit">
+        <el-form-item>
+          <el-input
+            v-model="form.username"
+            placeholder="用户名"
+            :prefix-icon="User"
+            size="large"
+          />
+        </el-form-item>
+        <el-form-item>
+          <el-input
+            v-model="form.password"
+            type="password"
+            placeholder="密码"
+            :prefix-icon="Lock"
+            size="large"
+            show-password
+            @keyup.enter="onSubmit"
+          />
+        </el-form-item>
+        <el-button
+          type="primary"
+          class="btn"
+          size="large"
+          :loading="loading"
+          @click="onSubmit"
+        >
+          登录
+        </el-button>
+        <div class="tip">
+          测试账号：student / student123（学生） · admin / admin123（管理员）
+        </div>
+      </el-form>
+    </el-card>
+  </div>
+</template>
+
+<script setup>
+import { reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { User, Lock } from '@element-plus/icons-vue'
+import { useUserStore } from '@/store/user'
+
+const router = useRouter()
+const userStore = useUserStore()
+const loading = ref(false)
+const form = reactive({ username: '', password: '' })
+
+async function onSubmit() {
+  if (!form.username || !form.password) {
+    ElMessage.warning('请输入用户名和密码')
+    return
+  }
+  loading.value = true
+  try {
+    await userStore.login({ username: form.username, password: form.password })
+    ElMessage.success('登录成功')
+    router.push(userStore.role === 'ADMIN' ? '/admin/dashboard' : '/student/scale')
+  } catch (e) {
+    // 错误提示已在请求拦截器中处理
+  } finally {
+    loading.value = false
+  }
+}
+</script>
+
+<style scoped>
+.login-page {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #4a90d9 0%, #6bb7f0 100%);
+}
+.login-card {
+  width: 400px;
+  padding: 12px 16px;
+}
+.title {
+  text-align: center;
+  color: #303133;
+  margin-bottom: 6px;
+}
+.subtitle {
+  text-align: center;
+  color: #909399;
+  font-size: 13px;
+  margin-bottom: 24px;
+}
+.btn {
+  width: 100%;
+}
+.tip {
+  margin-top: 16px;
+  text-align: center;
+  color: #c0c4cc;
+  font-size: 12px;
+}
+</style>

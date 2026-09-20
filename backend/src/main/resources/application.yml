@@ -1,0 +1,48 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: student-mental-screening
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/student_mental?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: root
+  jackson:
+    time-zone: GMT+8
+    date-format: yyyy-MM-dd HH:mm:ss
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    db-config:
+      id-type: auto
+
+# JWT 配置
+jwt:
+  # 生产环境务必更换为强随机密钥（至少 32 字节）
+  secret: student-mental-screening-secret-key-2026-change-me
+  # 过期时间（小时）
+  expire-hours: 24
+  header: Authorization
+  prefix: "Bearer "
+
+# 大模型（豆包 / Mock）配置
+llm:
+  # mock = 内置 Mock（未接入豆包时联调用）；doubao = 火山方舟真实调用
+  provider: mock
+  doubao:
+    # 火山方舟 API Key（AK）
+    api-key: ""
+    # 推理接入点 ID 或模型名，如 doubao-pro-32k
+    model: "doubao-pro-32k"
+    # 火山方舟 chat/completions 端点
+    endpoint: "https://ark.cn-beijing.volces.com/api/v3/chat/completions"
+    timeout-ms: 30000
+
+logging:
+  level:
+    com.sms: info
