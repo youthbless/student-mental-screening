@@ -23,10 +23,11 @@
 ## 目录结构
 
 ```
-student-mental-screening/
-├── backend/          # Spring Boot 后端（Maven）
-│   └── src/main/resources/db/schema.sql   # 建表脚本
-├── frontend/         # Vue3 前端
+student-mental-screening/                 # 聚合父工程（Maven）
+├── pom.xml                               # 父 POM（继承 spring-boot-starter-parent）
+├── backend/                              # Spring Boot 后端（子模块）
+│   └── src/main/resources/db/schema.sql  # 建表脚本
+├── frontend/                             # Vue3 前端
 └── README.md
 ```
 
@@ -52,11 +53,10 @@ spring:
 
 ### 2. 启动后端
 
-用 IDEA 打开 `backend` 目录（Maven 项目），运行 `com.sms.SmsApplication`，或命令行：
+用 IDEA 打开项目**根目录**（聚合 Maven 工程），运行 `backend` 模块下的 `com.sms.SmsApplication`；或命令行在根目录执行：
 
 ```bash
-cd backend
-mvn spring-boot:run
+mvn -pl backend spring-boot:run
 ```
 
 后端默认端口 `8080`。首次启动会自动初始化默认账号与风险阈值配置。
