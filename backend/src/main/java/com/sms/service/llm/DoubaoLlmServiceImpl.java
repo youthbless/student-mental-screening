@@ -1,14 +1,21 @@
 package com.sms.service.llm;
 
-import cn.hutool.http.HttpRequest;
-import cn.hutool.http.HttpResponse;
-import cn.hutool.json.JSONArray;
-import cn.hutool.json.JSONObject;
-import cn.hutool.json.JSONUtil;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sms.config.LlmProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+import java.util.List;
+import java.util.Map;
 
 /**
  * 豆包（火山方舟）实现。调用 OpenAI 兼容的 /chat/completions 端点。
@@ -19,25 +26,32 @@ import org.springframework.stereotype.Service;
 @ConditionalOnProperty(name = "llm.provider", havingValue = "doubao")
 public class DoubaoLlmServiceImpl implements LlmService {
 
-    private final LlmProperties properties;
+    /** 最多传给豆包的历史消息条数（不含 system） */
+    private static final int MAX_HISTORY_SIZE = 20;
 
-    public DoubaoLlmServiceImpl(LlmProperties properties) {
+    private final LlmProperties properties;
+    private final RestTemplate restTemplate;
+    private final ObjectMapper objectMapper;
+
+    public DoubaoLlmServiceImpl(LlmProperties properties, RestTemplate restTemplate, ObjectMapper objectMapper) {
         this.properties = properties;
+        this.restTemplate = restTemplate;
+        this.objectMapper = objectMapper;
     }
 
     @Override
-    public String empathyReply(Long userId, String userMsg) {
-        String content = chat(PromptTemplates.EMPATHY_SYSTEM, userMsg);
+    public String empathyReply(Long userId, String userMsg, List<ChatMessage> history) {
+        String content = chatWithHistory(PromptTemplates.EMPATHY_SYSTEM, userMsg, history);
         if (content == null) {
             return FallbackTemplates.empathyFallback();
         }
-        return content.trim();
+        return cleanReply(content);
     }
 
     @Override
     public AnalysisResult analyze(String scaleType, int totalScore, String answerText) {
         String prompt = PromptTemplates.analyzePrompt(scaleType, totalScore, answerText);
-        String content = chat("你是一名专业的心理评估辅助助手，只输出要求的 JSON。", prompt);
+        String content = chatWithHistory("你是一名专业的心理评估辅助助手，只输出要求的 JSON。", prompt, null);
         if (content == null) {
             return FallbackTemplates.analyzeFallback(scaleType, totalScore);
         }
@@ -46,50 +60,87 @@ public class DoubaoLlmServiceImpl implements LlmService {
     }
 
     /**
-     * 调用火山方舟 chat/completions，返回 assistant 文本；失败返回 null。
+     * 调用火山方舟 chat/completions，带对话历史；返回 assistant 文本，失败返回 null。
      */
-    private String chat(String system, String user) {
+    private String chatWithHistory(String system, String userMsg, List<ChatMessage> history) {
         try {
             LlmProperties.Doubao d = properties.getDoubao();
-            JSONObject body = new JSONObject();
-            body.set("model", d.getModel());
-            body.set("temperature", 0.7);
 
-            JSONArray messages = new JSONArray();
-            messages.add(new JSONObject().set("role", "system").set("content", system));
-            messages.add(new JSONObject().set("role", "user").set("content", user));
-            body.set("messages", messages);
+            // 构造请求体
+            ObjectNode body = objectMapper.createObjectNode();
+            body.put("model", d.getModel());
+            body.put("temperature", 0.7);
 
-            HttpResponse resp = HttpRequest.post(d.getEndpoint())
-                    .header("Authorization", "Bearer " + d.getApiKey())
-                    .header("Content-Type", "application/json")
-                    .body(body.toString())
-                    .timeout(d.getTimeoutMs())
-                    .execute();
+            ArrayNode messages = body.putArray("messages");
+            // system
+            messages.addObject().put("role", "system").put("content", system);
+            // 历史消息（限制条数，避免超长）
+            if (history != null && !history.isEmpty()) {
+                int fromIndex = Math.max(0, history.size() - MAX_HISTORY_SIZE);
+                for (int i = fromIndex; i < history.size(); i++) {
+                    ChatMessage m = history.get(i);
+                    String role = "ASSISTANT".equalsIgnoreCase(m.getRole()) ? "assistant" : "user";
+                    messages.addObject().put("role", role).put("content", m.getContent());
+                }
+            }
+            // 当前用户消息
+            messages.addObject().put("role", "user").put("content", userMsg);
 
-            if (!resp.isOk()) {
-                log.warn("豆包 API 调用失败，状态码：{}，响应：{}", resp.getStatus(), resp.body());
+            // 设置请求头
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setBearerAuth(d.getApiKey());
+
+            HttpEntity<String> request = new HttpEntity<>(body.toString(), headers);
+
+            ResponseEntity<String> response = restTemplate.postForEntity(d.getEndpoint(), request, String.class);
+
+            if (!response.getStatusCode().is2xxSuccessful()) {
+                log.warn("豆包 API 调用失败，状态码：{}，响应：{}", response.getStatusCode(), response.getBody());
                 return null;
             }
-            JSONObject json = JSONUtil.parseObj(resp.body());
-            JSONArray choices = json.getJSONArray("choices");
-            if (choices == null || choices.isEmpty()) {
+
+            JsonNode json = objectMapper.readTree(response.getBody());
+            JsonNode choices = json.path("choices");
+            if (choices.isMissingNode() || !choices.isArray() || choices.isEmpty()) {
                 return null;
             }
-            return choices.getJSONObject(0).getJSONObject("message").getStr("content");
+            return choices.get(0).path("message").path("content").asText(null);
         } catch (Exception e) {
             log.warn("豆包 API 调用异常：{}", e.getMessage());
             return null;
         }
     }
 
+    /**
+     * 清理豆包回复：去除思考过程、花括号、多余空白，只保留正式回复。
+     */
+    private String cleanReply(String content) {
+        if (content == null) {
+            return null;
+        }
+        // 1. 去除花括号包裹的内容，如 {回复内容}
+        content = content.replaceAll("\\{([^}]*)\\}", "$1");
+        // 2. 按空行分段，取最后一段非空内容（去除思考过程）
+        String[] parts = content.split("\n\n+");
+        String result = content;
+        for (int i = parts.length - 1; i >= 0; i--) {
+            String trimmed = parts[i].trim();
+            if (!trimmed.isEmpty()) {
+                result = trimmed;
+                break;
+            }
+        }
+        return result.trim();
+    }
+
     private AnalysisResult parseAnalysis(String content) {
         try {
             String jsonStr = extractJson(content);
-            JSONObject obj = JSONUtil.parseObj(jsonStr);
+            JsonNode obj = objectMapper.readTree(jsonStr);
             AnalysisResult r = new AnalysisResult();
-            r.setSummary(obj.getStr("summary"));
-            r.setSuggestion(obj.getStr("suggestion"));
+            r.setSummary(obj.path("summary").asText(null));
+            r.setSuggestion(obj.path("suggestion").asText(null));
             if (r.getSummary() == null || r.getSuggestion() == null) {
                 return null;
             }
@@ -98,6 +149,24 @@ public class DoubaoLlmServiceImpl implements LlmService {
             log.warn("解析豆包分析 JSON 失败：{}", e.getMessage());
             return null;
         }
+    }
+
+    /**
+     * 去除模型输出的思考过程，只保留正式回复内容。
+     * 模型常以 "\n\n" 分隔思考与回复，取最后一段非空内容。
+     */
+    private String removeThinking(String content) {
+        if (content == null) {
+            return null;
+        }
+        String[] parts = content.split("\n\n+");
+        for (int i = parts.length - 1; i >= 0; i--) {
+            String trimmed = parts[i].trim();
+            if (!trimmed.isEmpty()) {
+                return trimmed;
+            }
+        }
+        return content;
     }
 
     private String extractJson(String content) {

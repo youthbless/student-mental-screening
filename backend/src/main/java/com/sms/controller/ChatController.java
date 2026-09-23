@@ -5,6 +5,7 @@ import com.sms.dto.ChatSendRequest;
 import com.sms.entity.ChatMessage;
 import com.sms.security.UserContext;
 import com.sms.service.ChatService;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -32,5 +33,11 @@ public class ChatController {
     @GetMapping("/history")
     public Result<List<ChatMessage>> history() {
         return Result.success(chatService.history(UserContext.getUserId()));
+    }
+
+    @DeleteMapping("/history")
+    public Result<Void> clearHistory() {
+        chatService.clearHistory(UserContext.getUserId());
+        return Result.success(null);
     }
 }

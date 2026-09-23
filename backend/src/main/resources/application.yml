@@ -8,7 +8,7 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: jdbc:mysql://localhost:3306/student_mental?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
     username: root
-    password: root
+    password: 123456
   jackson:
     time-zone: GMT+8
     date-format: yyyy-MM-dd HH:mm:ss
@@ -33,12 +33,12 @@ jwt:
 # 大模型（豆包 / Mock）配置
 llm:
   # mock = 内置 Mock（未接入豆包时联调用）；doubao = 火山方舟真实调用
-  provider: mock
+  provider: doubao
   doubao:
     # 火山方舟 API Key（AK）
-    api-key: ""
+    api-key: "ark-9c7ffbeb-e643-4171-a3f2-3b21f90a24a1-d2f25"
     # 推理接入点 ID 或模型名，如 doubao-pro-32k
-    model: "doubao-pro-32k"
+    model: "doubao-seed-evolving"
     # 火山方舟 chat/completions 端点
     endpoint: "https://ark.cn-beijing.volces.com/api/v3/chat/completions"
     timeout-ms: 30000

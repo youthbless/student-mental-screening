@@ -3,6 +3,8 @@ package com.sms.service.llm;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
+
 /**
  * Mock 实现：未接入豆包时用于联调，返回确定性的兜底内容。
  */
@@ -11,7 +13,7 @@ import org.springframework.stereotype.Service;
 public class MockLlmServiceImpl implements LlmService {
 
     @Override
-    public String empathyReply(Long userId, String userMsg) {
+    public String empathyReply(Long userId, String userMsg, List<ChatMessage> history) {
         return FallbackTemplates.empathyFallback();
     }
 

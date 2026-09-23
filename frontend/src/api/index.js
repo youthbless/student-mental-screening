@@ -19,6 +19,7 @@ export const getLatestAssessment = () => request.get('/assessment/latest')
 // 共情对话
 export const sendChat = (data) => request.post('/chat/send', data)
 export const getChatHistory = () => request.get('/chat/history')
+export const clearChatHistory = () => request.delete('/chat/history')
 
 // 管理看板
 export const getDashboard = () => request.get('/dashboard/overview')

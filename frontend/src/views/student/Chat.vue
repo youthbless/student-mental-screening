@@ -17,6 +17,7 @@
         </div>
       </div>
       <div class="input-bar">
+        <el-button :disabled="sending || !messages.length" @click="onClear">清空记录</el-button>
         <el-input
           v-model="input"
           placeholder="和我说说你的感受吧…"
@@ -31,7 +32,8 @@
 
 <script setup>
 import { ref, onMounted, nextTick } from 'vue'
-import { sendChat, getChatHistory } from '@/api'
+import { ElMessageBox } from 'element-plus'
+import { sendChat, getChatHistory, clearChatHistory } from '@/api'
 
 const messages = ref([])
 const input = ref('')
@@ -61,6 +63,20 @@ async function onSend() {
     // 拦截器已提示
   } finally {
     sending.value = false
+  }
+}
+
+async function onClear() {
+  try {
+    await ElMessageBox.confirm('确定要清空全部聊天记录吗？此操作不可恢复。', '提示', {
+      type: 'warning',
+      confirmButtonText: '清空',
+      cancelButtonText: '取消'
+    })
+    await clearChatHistory()
+    messages.value = []
+  } catch (e) {
+    // 取消或拦截器已提示
   }
 }
 
