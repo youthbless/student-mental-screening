@@ -1,6 +1,7 @@
 package com.sms.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sms.common.BizException;
 import com.sms.common.ResultCode;
 import com.sms.entity.Assessment;
@@ -24,21 +25,31 @@ public class AssessmentService {
         this.scaleRecordMapper = scaleRecordMapper;
     }
 
-    public List<AssessmentVO> list(Long userId) {
-        List<Assessment> list = assessmentMapper.selectList(new LambdaQueryWrapper<Assessment>()
+    /**
+     * 分页查询评估记录。
+     * @param userId 用户ID
+     * @param page   页码（从1开始）
+     * @param size   每页条数
+     */
+    public Page<AssessmentVO> list(Long userId, int page, int size) {
+        Page<Assessment> p = new Page<>(page, size);
+        assessmentMapper.selectPage(p, new LambdaQueryWrapper<Assessment>()
                 .eq(Assessment::getUserId, userId)
                 .orderByDesc(Assessment::getId));
-        List<AssessmentVO> result = new ArrayList<>(list.size());
-        for (Assessment a : list) {
-            result.add(toVO(a));
+
+        Page<AssessmentVO> voPage = new Page<>(p.getCurrent(), p.getSize(), p.getTotal());
+        List<AssessmentVO> vos = new ArrayList<>(p.getRecords().size());
+        for (Assessment a : p.getRecords()) {
+            vos.add(toVO(a));
         }
-        return result;
+        voPage.setRecords(vos);
+        return voPage;
     }
 
     public AssessmentVO latest(Long userId) {
         Assessment a = assessmentMapper.selectOne(new LambdaQueryWrapper<Assessment>()
                 .eq(Assessment::getUserId, userId)
-                .orderByDesc(Assessment::getId)
+                .orderByDesc(Assessment::getId())
                 .last("LIMIT 1"));
         return a == null ? null : toVO(a);
     }

@@ -1,8 +1,11 @@
 package com.sms.controller;
 
+import com.sms.common.BizException;
 import com.sms.common.Result;
+import com.sms.common.ResultCode;
 import com.sms.dto.ChatSendRequest;
 import com.sms.entity.ChatMessage;
+import com.sms.security.RateLimiter;
 import com.sms.security.UserContext;
 import com.sms.service.ChatService;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -27,7 +30,12 @@ public class ChatController {
 
     @PostMapping("/send")
     public Result<String> send(@Valid @RequestBody ChatSendRequest req) {
-        return Result.success(chatService.send(UserContext.getUserId(), req.getContent()));
+        Long userId = UserContext.getUserId();
+        // 限流校验：每用户每分钟最多 20 次
+        if (!RateLimiter.tryAcquire(userId)) {
+            throw new BizException(ResultCode.RATE_LIMITED);
+        }
+        return Result.success(chatService.send(userId, req.getContent()));
     }
 
     @GetMapping("/history")

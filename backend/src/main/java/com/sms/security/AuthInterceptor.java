@@ -8,6 +8,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
 
+import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.util.Arrays;
@@ -62,6 +63,16 @@ public class AuthInterceptor implements HandlerInterceptor {
     }
 
     private String resolveToken(HttpServletRequest request) {
+        // 优先从 httpOnly Cookie 读取（更安全，防 XSS）
+        Cookie[] cookies = request.getCookies();
+        if (cookies != null) {
+            for (Cookie c : cookies) {
+                if ("sms_token".equals(c.getName()) && StringUtils.hasText(c.getValue())) {
+                    return c.getValue();
+                }
+            }
+        }
+        // 回退到 Authorization Header（兼容 API 客户端）
         String value = request.getHeader(header);
         if (StringUtils.hasText(value) && value.startsWith(prefix)) {
             return value.substring(prefix.length());
@@ -69,3 +80,4 @@ public class AuthInterceptor implements HandlerInterceptor {
         return null;
     }
 }
+

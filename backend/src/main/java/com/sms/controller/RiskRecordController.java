@@ -1,6 +1,7 @@
-package com.sms.controller;
+﻿package com.sms.controller;
 
 import com.sms.common.Result;
+import com.sms.common.annotation.AuditLog;
 import com.sms.dto.ReviewRequest;
 import com.sms.security.RequireRole;
 import com.sms.service.RiskRecordService;
@@ -31,6 +32,7 @@ public class RiskRecordController {
         return Result.success(riskRecordService.list(status));
     }
 
+    @AuditLog(action = "风险审核")
     @PostMapping("/{id}/review")
     public Result<Void> review(@PathVariable Long id, @RequestBody(required = false) ReviewRequest req) {
         String remark = req == null ? null : req.getReviewRemark();

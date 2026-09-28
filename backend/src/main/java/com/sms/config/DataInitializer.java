@@ -56,7 +56,14 @@ public class DataInitializer implements CommandLineRunner {
         student.setStudentNo("20260001");
         userMapper.insert(student);
 
-        log.info("已初始化默认账号：admin/admin123（管理员）、student/student123（学生）");
+        User counselor = new User();
+        counselor.setUsername("counselor");
+        counselor.setPassword(encoder.encode("counselor123"));
+        counselor.setRealName("心理中心老师");
+        counselor.setRole(Role.COUNSELOR.name());
+        userMapper.insert(counselor);
+
+        log.info("已初始化默认账号：admin/admin123（管理员）、student/student123（学生）、counselor/counselor123（咨询师）");
     }
 
     private void initConfig() {
@@ -79,3 +86,4 @@ public class DataInitializer implements CommandLineRunner {
         }
     }
 }
+

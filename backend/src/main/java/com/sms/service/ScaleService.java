@@ -97,18 +97,30 @@ public class ScaleService {
         assessment.setCreatedAt(LocalDateTime.now());
         assessmentMapper.insert(assessment);
 
-        // 5. 非绿级生成预警记录（避免同一待审核记录重复生成）
-        if (combined != RiskLevel.GREEN && !hasPendingRisk(userId)) {
-            RiskRecord rr = new RiskRecord();
-            rr.setUserId(userId);
-            rr.setAssessmentId(assessment.getId());
-            rr.setLevel(combined.name());
-            rr.setStatus("PENDING");
+        // 5. 非绿级生成预警记录（允许升级：已有 PENDING 时若等级更高则更新）
+        if (combined != RiskLevel.GREEN) {
+            RiskRecord existingPending = getPendingRisk(userId);
             String crisisReason = riskEngine.crisisReason(type, answers);
-            rr.setReason(crisisReason != null ? crisisReason
-                    : "量表综合得分达到" + combined.name() + "级预警阈值");
-            rr.setCreatedAt(LocalDateTime.now());
-            riskRecordMapper.insert(rr);
+            String reason = crisisReason != null ? crisisReason
+                    : "量表综合得分达到" + combined.name() + "级预警阈值";
+            if (existingPending != null) {
+                // 允许升级：更新等级和原因
+                if (combined.ordinal() > RiskLevel.valueOf(existingPending.getLevel()).ordinal()) {
+                    existingPending.setLevel(combined.name());
+                    existingPending.setReason(reason);
+                    existingPending.setAssessmentId(assessment.getId());
+                    riskRecordMapper.updateById(existingPending);
+                }
+            } else {
+                RiskRecord rr = new RiskRecord();
+                rr.setUserId(userId);
+                rr.setAssessmentId(assessment.getId());
+                rr.setLevel(combined.name());
+                rr.setStatus("PENDING");
+                rr.setReason(reason);
+                rr.setCreatedAt(LocalDateTime.now());
+                riskRecordMapper.insert(rr);
+            }
         }
 
         return toVO(assessment, record);
@@ -138,11 +150,12 @@ public class ScaleService {
         return riskEngine.evaluate(otherType, other.getTotalScore(), parseAnswers(other.getAnswers()));
     }
 
-    private boolean hasPendingRisk(Long userId) {
-        Long count = riskRecordMapper.selectCount(new LambdaQueryWrapper<RiskRecord>()
+    private RiskRecord getPendingRisk(Long userId) {
+        return riskRecordMapper.selectOne(new LambdaQueryWrapper<RiskRecord>()
                 .eq(RiskRecord::getUserId, userId)
-                .eq(RiskRecord::getStatus, "PENDING"));
-        return count != null && count > 0;
+                .eq(RiskRecord::getStatus, "PENDING")
+                .orderByDesc(RiskRecord::getId)
+                .last("LIMIT 1"));
     }
 
     private List<Integer> parseAnswers(String json) {
@@ -187,3 +200,4 @@ public class ScaleService {
         return vo;
     }
 }
+

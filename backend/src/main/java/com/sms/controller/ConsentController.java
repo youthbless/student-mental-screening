@@ -1,6 +1,8 @@
 package com.sms.controller;
 
+import com.sms.common.BizException;
 import com.sms.common.Result;
+import com.sms.common.ResultCode;
 import com.sms.security.UserContext;
 import com.sms.service.ConsentService;
 import com.sms.vo.ConsentVO;
@@ -27,6 +29,16 @@ public class ConsentController {
     @PostMapping("/agree")
     public Result<Void> agree() {
         consentService.agree(UserContext.getUserId());
+        return Result.success();
+    }
+
+    @PostMapping("/withdraw")
+    public Result<Void> withdraw() {
+        // 已同意的用户才能撤回
+        if (!consentService.hasAgreed(UserContext.getUserId())) {
+            throw new BizException(ResultCode.BAD_REQUEST);
+        }
+        consentService.withdraw(UserContext.getUserId());
         return Result.success();
     }
 }

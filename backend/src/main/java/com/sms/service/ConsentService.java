@@ -48,4 +48,17 @@ public class ConsentService {
     public boolean hasAgreed(Long userId) {
         return Boolean.TRUE.equals(latest(userId).getAgreed());
     }
+
+    /**
+     * 撤回知情同意。插入一条 agreed=false 的记录。
+     */
+    public void withdraw(Long userId) {
+        ConsentRecord r = new ConsentRecord();
+        r.setUserId(userId);
+        r.setVersion(VERSION);
+        r.setAgreed(false);
+        r.setAgreedAt(LocalDateTime.now());
+        consentRecordMapper.insert(r);
+    }
 }
+

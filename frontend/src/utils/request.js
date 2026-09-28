@@ -4,10 +4,13 @@ import router from '@/router'
 
 const request = axios.create({
   baseURL: '/api',
-  timeout: 30000
+  timeout: 30000,
+  withCredentials: true  // 自动携带 httpOnly Cookie
 })
 
 request.interceptors.request.use((config) => {
+  // Cookie 模式下无需手动设置 Authorization Header
+  // 仅当有显式 token 时才设置（兼容 API 测试场景）
   const token = localStorage.getItem('sms_token')
   if (token) {
     config.headers.Authorization = 'Bearer ' + token

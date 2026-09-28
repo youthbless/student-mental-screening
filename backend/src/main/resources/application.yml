@@ -1,3 +1,8 @@
+# ============================================================
+# 学生心理状态辅助筛查与预警系统 - 主配置
+# 敏感配置通过环境变量注入，见 .env.example 模板
+# ============================================================
+
 server:
   port: 8080
 
@@ -8,7 +13,8 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: jdbc:mysql://localhost:3306/student_mental?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
     username: root
-    password: 123456
+    # 数据库密码 - 通过 DB_PASSWORD 环境变量注入（默认: 123456）
+    password: "${DB_PASSWORD:123456}"
   jackson:
     time-zone: GMT+8
     date-format: yyyy-MM-dd HH:mm:ss
@@ -23,8 +29,9 @@ mybatis-plus:
 
 # JWT 配置
 jwt:
-  # 生产环境务必更换为强随机密钥（至少 32 字节）
-  secret: student-mental-screening-secret-key-2026-change-me
+  # 签名密钥 - 通过 JWT_SECRET 环境变量注入（必须，至少 32 字节）
+  # 生成命令: openssl rand -base64 32
+  secret: "${JWT_SECRET:}"
   # 过期时间（小时）
   expire-hours: 24
   header: Authorization
@@ -32,15 +39,16 @@ jwt:
 
 # 大模型（豆包 / Mock）配置
 llm:
-  # mock = 内置 Mock（未接入豆包时联调用）；doubao = 火山方舟真实调用
-  provider: doubao
+  # 模式: mock = 内置 Mock; doubao = 火山方舟真实调用
+  # 通过 LLM_PROVIDER 环境变量切换（默认: mock）
+  provider: ${LLM_PROVIDER:mock}
   doubao:
-    # 火山方舟 API Key（AK）
-    api-key: "ark-9c7ffbeb-e643-4171-a3f2-3b21f90a24a1-d2f25"
-    # 推理接入点 ID 或模型名，如 doubao-pro-32k
-    model: "doubao-seed-evolving"
-    # 火山方舟 chat/completions 端点
-    endpoint: "https://ark.cn-beijing.volces.com/api/v3/chat/completions"
+    # 火山方舟 API Key - 通过 DOUBAO_API_KEY 环境变量注入
+    api-key: "${DOUBAO_API_KEY:}"
+    # 推理接入点 ID 或模型名（默认: doubao-seed-evolving）
+    model: "${DOUBAO_MODEL:doubao-seed-evolving}"
+    # API 端点（默认即可）
+    endpoint: "${DOUBAO_ENDPOINT:https://ark.cn-beijing.volces.com/api/v3/chat/completions}"
     timeout-ms: 30000
 
 logging:

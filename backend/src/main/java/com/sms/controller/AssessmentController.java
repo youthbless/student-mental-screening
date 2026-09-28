@@ -1,5 +1,6 @@
 package com.sms.controller;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sms.common.Result;
 import com.sms.security.UserContext;
 import com.sms.service.AssessmentService;
@@ -7,9 +8,10 @@ import com.sms.vo.AssessmentVO;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import com.sms.vo.LoginResponse;
 
-import java.util.List;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/assessment")
@@ -22,8 +24,10 @@ public class AssessmentController {
     }
 
     @GetMapping("/list")
-    public Result<List<AssessmentVO>> list() {
-        return Result.success(assessmentService.list(UserContext.getUserId()));
+    public Result<Page<AssessmentVO>> list(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return Result.success(assessmentService.list(UserContext.getUserId(), page, size));
     }
 
     @GetMapping("/latest")

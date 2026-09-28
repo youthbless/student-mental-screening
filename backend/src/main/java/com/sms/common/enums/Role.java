@@ -5,6 +5,7 @@ package com.sms.common.enums;
  */
 public enum Role {
     STUDENT("学生"),
+    COUNSELOR("心理咨询师"),
     ADMIN("管理员");
 
     private final String label;

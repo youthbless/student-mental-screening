@@ -28,8 +28,12 @@ student-mental-screening/                 # 聚合父工程（Maven）
 ├── backend/                              # Spring Boot 后端（子模块）
 │   └── src/main/resources/db/schema.sql  # 建表脚本
 ├── frontend/                             # Vue3 前端
+├── docs/                                 # 项目文档
+│   ├── grill-report.md                   # 设计拷问报告
+│   ├── domain-model.md                   # 领域模型与术语表
+│   └── adr.md                            # 架构决策记录
 └── README.md
-```
+`
 
 ## 快速启动
 
@@ -41,7 +45,7 @@ student-mental-screening/                 # 聚合父工程（Maven）
 mysql -uroot -p < backend/src/main/resources/db/schema.sql
 ```
 
-修改 `backend/src/main/resources/application.yml` 中的数据库账号密码：
+修改 `.env` 文件中的数据库密码（或修改 `application.yml` 中的 `DB_PASSWORD` 环境变量引用）：
 
 ```yaml
 spring:
@@ -78,21 +82,59 @@ npm run dev
 | 管理员 | `admin`   | `admin123`   |
 | 学生   | `student` | `student123` |
 
+## 环境变量配置
+
+敏感配置（数据库密码、API Key、JWT 密钥）通过环境变量注入，不再硬编码在 pplication.yml 中。
+
+### 快速配置
+
+1. 复制环境变量模板：
+   `ash
+   cp .env.example .env
+   `
+
+2. 编辑 .env 文件，填写实际值：
+   `nv
+   # 数据库密码
+   DB_PASSWORD=你的数据库密码
+
+   # JWT 密钥（必须，至少 32 字节）
+   # 生成命令: openssl rand -base64 32
+   JWT_SECRET=你的随机密钥
+
+   # LLM 模式（默认 mock，无需 API Key 即可运行）
+   LLM_PROVIDER=mock
+   `
+
+3. 启动时 Spring Boot 会自动读取 .env 文件（通过 spring-boot-dotenv 或 IDE 配置）。
+
+> ⚠️ **安全提示**：.env 文件已被 .gitignore 忽略，永远不会提交到 Git 仓库。
+
+### 各环境变量说明
+
+| 变量 | 必填 | 默认值 | 说明 |
+|------|------|--------|------|
+| DB_PASSWORD | 否 | 123456 | MySQL 连接密码 |
+| JWT_SECRET | **是** | 无 | JWT 签名密钥，至少 32 字节 |
+| LLM_PROVIDER | 否 | mock | LLM 模式：mock 或 doubao |
+| DOUBAO_API_KEY | 当 provider=doubao | 无 | 火山方舟 API Key |
+| DOUBAO_MODEL 否 | doubao-seed-evolving | 模型 ID |
+| DOUBAO_ENDPOINT | 否 | 火山方舟端点 | API 端点 URL |
+
 ## 豆包（火山方舟）接入
 
-默认使用内置 Mock（`llm.provider=mock`），无需 Key 即可联调完整流程。接入真实豆包时：
+默认使用内置 Mock（`LLM_PROVIDER=mock`），无需 Key 即可联调完整流程。接入真实豆包时：
 
 1. 在 [火山方舟](https://console.volcengine.com/ark) 创建 API Key 与推理接入点。
-2. 修改 `backend/src/main/resources/application.yml`：
+2. 在 `.env` 文件中设置环境变量：
 
-```yaml
-llm:
-  provider: doubao
-  doubao:
-    api-key: "你的 API Key"
-    model: "你的推理接入点 ID 或模型名"
-    endpoint: "https://ark.cn-beijing.volces.com/api/v3/chat/completions"
+```env
+LLM_PROVIDER=doubao
+DOUBAO_API_KEY=你的 API Key
+DOUBAO_MODEL=你的推理接入点 ID 或模型名
 ```
+
+> ⚠️ **不要**将 API Key 直接写入 `application.yml` 并提交到 Git。
 
 调用失败时会自动回退到兜底内容，不阻断业务流程。
 
