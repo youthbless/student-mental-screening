@@ -5,7 +5,6 @@ import com.sms.common.ResultCode;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -34,23 +33,23 @@ public class JwtUtil {
         Date now = new Date();
         Date expire = new Date(now.getTime() + expireHours * 3600_000L);
         return Jwts.builder()
-                .setSubject(username)
+                .subject(username)
                 .claim("userId", userId)
                 .claim("role", role)
                 .claim("realName", realName == null ? "" : realName)
-                .setIssuedAt(now)
-                .setExpiration(expire)
-                .signWith(key(), SignatureAlgorithm.HS256)
+                .issuedAt(now)
+                .expiration(expire)
+                .signWith(key())
                 .compact();
     }
 
     public CurrentUser parseToken(String token) {
         try {
-            Claims claims = Jwts.parserBuilder()
-                    .setSigningKey(key())
+            Claims claims = Jwts.parser()
+                    .verifyWith(key())
                     .build()
-                    .parseClaimsJws(token)
-                    .getBody();
+                    .parseSignedClaims(token)
+                    .getPayload();
             Long userId = claims.get("userId", Long.class);
             String role = claims.get("role", String.class);
             String realName = claims.get("realName", String.class);

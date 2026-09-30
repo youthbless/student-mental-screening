@@ -302,3 +302,27 @@ if (existingPending != null) {
 1. Spring Boot 3.x + Java 17 升级
 2. Spring Security 替代手写拦截器
 3. 数据保留策略与自动清理
+
+---
+
+## 安全加固记录（2026-09-30）— GitHub 上传前安全审计
+
+> 本次修复针对 GitHub 公开仓库上传前的安全审查发现的问题。
+
+### 修复内容
+
+1. **API Key 脱敏** — `docs/grill-report.md` 中的火山方舟 API Key 已替换为占位符
+2. **默认密码可配置** — `DataInitializer.java` 支持通过环境变量设置默认账号密码
+3. **登录页清理** — `Login.vue` 移除明文测试账号展示
+4. **数据库密码校验** — `StartupConfigValidator` 新增 DB_PASSWORD 非空及弱密码校验
+5. **配置文件加固** — `application.yml` 移除 DB_PASSWORD 和 DOUBAO_ENDPOINT 的硬编码默认值
+6. **.gitignore 完善** — `.idea/` 目录整体忽略
+7. **文档更新** — `README.md` 和 `.env.example` 同步更新安全说明
+
+### 审计结论
+
+- ✅ `.env` 文件未被 git 追踪，真实密钥不会泄露
+- ✅ 代码中无硬编码的 API Key、JWT Secret 或加密密钥
+- ✅ 默认账号密码可通过环境变量覆盖
+- ✅ 启动时强制校验所有敏感配置项
+- ⚠️ 默认密码（admin123/student123/counselor123）仍在源码中作为 fallback，生产环境必须通过环境变量覆盖

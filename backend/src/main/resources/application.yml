@@ -11,45 +11,44 @@ spring:
     name: student-mental-screening
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://localhost:3306/student_mental?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    url: jdbc:mysql://localhost:3306/student_mental?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=true&requireSSL=true&allowPublicKeyRetrieval=false
     username: root
-    # 数据库密码 - 通过 DB_PASSWORD 环境变量注入（默认: 123456）
-    password: "${DB_PASSWORD:123456}"
+    password: "${DB_PASSWORD}"
   jackson:
     time-zone: GMT+8
     date-format: yyyy-MM-dd HH:mm:ss
+  main:
+    allow-circular-references: true
 
 mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
   global-config:
     db-config:
       id-type: auto
 
-# JWT 配置
 jwt:
-  # 签名密钥 - 通过 JWT_SECRET 环境变量注入（必须，至少 32 字节）
-  # 生成命令: openssl rand -base64 32
-  secret: "${JWT_SECRET:}"
-  # 过期时间（小时）
-  expire-hours: 24
+  secret: "${JWT_SECRET}"
+  expire-hours: 2
   header: Authorization
   prefix: "Bearer "
 
-# 大模型（豆包 / Mock）配置
 llm:
-  # 模式: mock = 内置 Mock; doubao = 火山方舟真实调用
-  # 通过 LLM_PROVIDER 环境变量切换（默认: mock）
-  provider: ${LLM_PROVIDER:mock}
+  provider: "${LLM_PROVIDER:mock}"
   doubao:
-    # 火山方舟 API Key - 通过 DOUBAO_API_KEY 环境变量注入
     api-key: "${DOUBAO_API_KEY:}"
-    # 推理接入点 ID 或模型名（默认: doubao-seed-evolving）
     model: "${DOUBAO_MODEL:doubao-seed-evolving}"
-    # API 端点（默认即可）
-    endpoint: "${DOUBAO_ENDPOINT:https://ark.cn-beijing.volces.com/api/v3/chat/completions}"
+    endpoint: "${DOUBAO_ENDPOINT}"
     timeout-ms: 30000
+
+sms:
+  cookie:
+    secure: ${SMS_COOKIE_SECURE:true}
+  encryption:
+    key: "${ENCRYPTION_KEY}"
+  cors:
+    origins: ${CORS_ORIGINS:http://localhost:5173}
 
 logging:
   level:

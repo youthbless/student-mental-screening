@@ -16,9 +16,9 @@
 
 ## 技术栈
 
-- 前端：Vue 3 + Vite + Element Plus + Pinia + Vue Router + Axios + ECharts
-- 后端：Spring Boot 2.7 + MyBatis-Plus + MySQL 8 + JWT + 豆包（火山方舟）API
-- Java 版本：8
+- 前端：Vue 3.5 + Vite 5.4 + Element Plus 2.8 + Pinia 2.2 + Vue Router 4.4 + Axios 1.7 + ECharts 5.5
+- 后端：Spring Boot 3.2 + MyBatis-Plus 3.5 + MySQL 8 + JWT 0.12 + 豆包（火山方舟）API
+- Java 版本：17
 
 ## 目录结构
 
@@ -81,6 +81,9 @@ npm run dev
 |--------|-----------|--------------|
 | 管理员 | `admin`   | `admin123`   |
 | 学生   | `student` | `student123` |
+
+> ⚠️ **安全提示**：首次登录后请立即修改默认密码。生产环境建议通过环境变量 `DEFAULT_ADMIN_PASSWORD`、`DEFAULT_STUDENT_PASSWORD`、`DEFAULT_COUNSELOR_PASSWORD` 设置强密码，避免使用默认值。
+
 
 ## 环境变量配置
 

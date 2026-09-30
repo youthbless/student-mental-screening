@@ -75,14 +75,15 @@ function scaleName(t) {
 }
 
 onMounted(async () => {
-  try {
-    list.value = await getAssessments()
-    latest.value = await getLatestAssessment()
-  } catch (e) {
-    // 拦截器已提示
-  } finally {
-    loading.value = false
-  }
+  loading.value = true
+  // 使用 Promise.allSettled 避免串联请求单点失败
+  const [listRes, latestRes] = await Promise.allSettled([
+    getAssessments(),
+    getLatestAssessment()
+  ])
+  if (listRes.status === 'fulfilled') list.value = listRes.value
+  if (latestRes.status === 'fulfilled') latest.value = latestRes.value
+  loading.value = false
 })
 </script>
 

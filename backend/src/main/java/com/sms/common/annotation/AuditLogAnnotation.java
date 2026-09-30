@@ -7,10 +7,10 @@ import java.lang.annotation.Target;
 
 /**
  * 标记需要审计记录的方法。
- * 用法: @AuditLog(action = "操作描述")
+ * 用法: @AuditLogAnnotation(action = "操作描述")
  */
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)
-public @interface AuditLog {
+public @interface AuditLogAnnotation {
     String action();
 }

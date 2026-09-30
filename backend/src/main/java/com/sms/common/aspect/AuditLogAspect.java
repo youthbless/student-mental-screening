@@ -1,6 +1,6 @@
 package com.sms.common.aspect;
 
-import com.sms.common.annotation.AuditLog;
+import com.sms.common.annotation.AuditLogAnnotation;
 import com.sms.entity.AuditLog;
 import com.sms.mapper.AuditLogMapper;
 import com.sms.security.UserContext;
@@ -11,7 +11,8 @@ import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.springframework.stereotype.Component;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.lang.reflect.Method;
 import java.time.LocalDateTime;
 
@@ -28,12 +29,12 @@ public class AuditLogAspect {
         this.request = request;
     }
 
-    @AfterReturning("@annotation(com.sms.common.annotation.AuditLog)")
+    @AfterReturning("@annotation(com.sms.common.annotation.AuditLogAnnotation)")
     public void afterAuditMethod(JoinPoint joinPoint) {
         try {
             MethodSignature signature = (MethodSignature) joinPoint.getSignature();
             Method method = signature.getMethod();
-            AuditLog annotation = method.getAnnotation(com.sms.common.annotation.AuditLog.class);
+            AuditLogAnnotation annotation = method.getAnnotation(AuditLogAnnotation.class);
 
             com.sms.security.CurrentUser currentUser = UserContext.get();
             Long userId = currentUser != null ? currentUser.getUserId() : null;
@@ -60,13 +61,39 @@ public class AuditLogAspect {
         StringBuilder sb = new StringBuilder();
         for (Object arg : args) {
             if (arg != null && !(arg instanceof HttpServletRequest) && !(arg instanceof HttpServletResponse)) {
-                if (sb.length() > 0) sb.append(", ");
-                String s = arg.toString();
-                if (s.length() > 200) s = s.substring(0, 200) + "...";
-                sb.append(s);
+                if (!sb.isEmpty()) sb.append(", ");
+                // 排除含敏感字段（password/secret/token/key）的参数，防止明文落盘
+                String className = arg.getClass().getSimpleName();
+                if (containsSensitiveField(arg)) {
+                    sb.append(className).append("(***sensitive***)");
+                } else {
+                    String s = arg.toString();
+                    if (s.length() > 200) s = s.substring(0, 200) + "...";
+                    sb.append(s);
+                }
             }
         }
-        return sb.length() > 0 ? sb.toString() : null;
+        return !sb.isEmpty() ? sb.toString() : null;
+    }
+
+    /**
+     * 判断对象是否包含敏感字段（password/secret/token/key/apiKey）
+     */
+    private boolean containsSensitiveField(Object arg) {
+        try {
+            for (java.lang.reflect.Field field : arg.getClass().getDeclaredFields()) {
+                String name = field.getName().toLowerCase();
+                if (name.contains("password") || name.contains("secret")
+                        || name.contains("token") || name.contains("key")
+                        || name.contains("apikey")) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+            // 反射失败时保守处理，视为敏感
+            return true;
+        }
+        return false;
     }
 
     private String getClientIp(HttpServletRequest request) {

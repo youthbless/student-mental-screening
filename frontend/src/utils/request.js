@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
+import { clearAuthCache } from '@/router'
 
 const request = axios.create({
   baseURL: '/api',
@@ -9,12 +10,7 @@ const request = axios.create({
 })
 
 request.interceptors.request.use((config) => {
-  // Cookie 模式下无需手动设置 Authorization Header
-  // 仅当有显式 token 时才设置（兼容 API 测试场景）
-  const token = localStorage.getItem('sms_token')
-  if (token) {
-    config.headers.Authorization = 'Bearer ' + token
-  }
+  // 纯 Cookie 认证模式：withCredentials 自动携带 httpOnly Cookie，无需 Authorization Header
   return config
 })
 
@@ -25,8 +21,8 @@ request.interceptors.response.use(
       return res.data
     }
     if (res.code === 401) {
-      localStorage.removeItem('sms_token')
-      localStorage.removeItem('sms_user')
+      sessionStorage.removeItem('sms_user')
+      clearAuthCache()
       router.push('/login')
     }
     ElMessage.error(res.message || '请求失败')

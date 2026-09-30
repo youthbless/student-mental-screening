@@ -13,9 +13,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import javax.validation.Valid;
+import jakarta.validation.Valid;
 import java.util.List;
 
 @RestController
@@ -39,8 +40,13 @@ public class ChatController {
     }
 
     @GetMapping("/history")
-    public Result<List<ChatMessage>> history() {
-        return Result.success(chatService.history(UserContext.getUserId()));
+    public Result<List<ChatMessage>> history(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        // 分页参数校验
+        if (page < 1) page = 1;
+        if (size < 1 || size > 50) size = 20;
+        return Result.success(chatService.history(UserContext.getUserId(), page, size));
     }
 
     @DeleteMapping("/history")

@@ -50,7 +50,7 @@ isk_record，须管理员人工标记审核
 llm:
   provider: doubao
   doubao:
-    api-key: "ark-9c7ffbeb-e643-4171-a3f2-3b21f90a24a1-d2f25"
+    api-key: "ark-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
 `
 
 **风险：** 该 API Key 已提交到 Git 仓库。一旦仓库公开或泄露，攻击者可滥用此 Key 调用火山方舟 API，产生高额费用或获取系统数据。

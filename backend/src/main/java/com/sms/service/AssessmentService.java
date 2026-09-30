@@ -47,11 +47,13 @@ public class AssessmentService {
     }
 
     public AssessmentVO latest(Long userId) {
-        Assessment a = assessmentMapper.selectOne(new LambdaQueryWrapper<Assessment>()
+        Page<Assessment> page = new Page<>(1, 1);
+        LambdaQueryWrapper<Assessment> wrapper = new LambdaQueryWrapper<Assessment>()
                 .eq(Assessment::getUserId, userId)
-                .orderByDesc(Assessment::getId())
-                .last("LIMIT 1"));
-        return a == null ? null : toVO(a);
+                .orderByDesc(Assessment::getId);
+        assessmentMapper.selectPage(page, wrapper);
+        List<Assessment> records = page.getRecords();
+        return records.isEmpty() ? null : toVO(records.get(0));
     }
 
     public AssessmentVO get(Long userId, Long id) {

@@ -33,7 +33,7 @@
           登录
         </el-button>
         <div class="tip">
-          测试账号：student / student123（学生） · admin / admin123（管理员）
+          还没有账号？<router-link to="/register">立即注册</router-link>
         </div>
       </el-form>
     </el-card>
@@ -59,9 +59,17 @@ async function onSubmit() {
   }
   loading.value = true
   try {
-    await userStore.login({ username: form.username, password: form.password })
+    const resp = await userStore.login({ username: form.username, password: form.password })
     ElMessage.success('登录成功')
-    router.push(userStore.role === 'ADMIN' ? '/admin/dashboard' : '/student/scale')
+    // 学生未签知情同意书时，强制跳转到同意书页面
+    const role = userStore.role
+    if ((role === 'STUDENT') && !resp?.consentAgreed) {
+      router.push('/student/consent')
+    } else if (role === 'ADMIN' || role === 'COUNSELOR') {
+      router.push('/admin/dashboard')
+    } else {
+      router.push('/student/scale')
+    }
   } catch (e) {
     // 错误提示已在请求拦截器中处理
   } finally {
@@ -101,5 +109,12 @@ async function onSubmit() {
   text-align: center;
   color: #c0c4cc;
   font-size: 12px;
+}
+.tip a {
+  color: #4a90d9;
+  text-decoration: none;
+}
+.tip a:hover {
+  text-decoration: underline;
 }
 </style>

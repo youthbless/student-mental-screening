@@ -14,7 +14,10 @@ public enum ResultCode {
     CONSENT_REQUIRED(1001, "请先签署知情同意书"),
     CONSENT_ALREADY(1002, "已签署过知情同意书"),
     LOGIN_FAILED(1003, "用户名或密码错误"),
-    LLM_ERROR(1004, "AI 服务暂不可用，已使用兜底内容"),\n    RATE_LIMITED(1005, "请求过于频繁，请稍后再试");
+    LLM_ERROR(1004, "AI 服务暂不可用，已使用兜底内容"),
+    RATE_LIMITED(1005, "请求过于频繁，请稍后再试"),
+    USERNAME_EXISTS(1006, "用户名已被注册"),
+    STUDENT_NO_EXISTS(1007, "该学号已注册");
 
     private final int code;
     private final String message;
@@ -32,4 +35,3 @@ public enum ResultCode {
         return message;
     }
 }
-

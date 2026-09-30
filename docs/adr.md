@@ -1,7 +1,7 @@
 # 架构决策记录（Architecture Decision Records）
 
 > **项目名称：** 学生心理状态辅助筛查与预警系统
-> **更新日期：** 2026-09-24
+> **更新日期：** 2026-09-29
 
 ---
 
@@ -74,29 +74,30 @@ AI（LLM）仅用于以下两个场景：
 
 ## ADR-003: 技术栈选择
 
-**状态：** 需重新评估（已过时）
+**状态：** 已接受
 
 **决策：**
 
 当前技术栈：
-- 前端：Vue 3 + Vite + Element Plus + Pinia + Vue Router + Axios + ECharts
-- 后端：Spring Boot 2.7 + MyBatis-Plus + MySQL 8 + JWT
-- 语言：Java 8
-- AI：豆包（火山方舟）API + Mock 回退
+- **前端：** Vue 3.5 + Vite 5 + Element Plus 2.8 + Pinia 2.2 + Vue Router 4.4 + Axios 1.7 + ECharts 5.5
+- **后端：** Spring Boot 3.2 + MyBatis-Plus (Spring Boot 3 starter) + MySQL 8 + JJWT + Hutool + BCrypt
+- **语言：** Java 17 (LTS)
+- **AI：** 豆包（火山方舟）API + Mock 回退（通过 `llm.provider` 配置切换）
 
-**问题：**
+**理由：**
 
-1. **Spring Boot 2.7 已于 2023 年 11 月 EOL**，不再接收安全补丁
-2. **Java 8 公共更新已停止多年**，存在已知安全漏洞
-3. 处理**心理健康敏感数据**的系统有义务保持依赖库的及时更新
+1. **长期支持** — Java 17 是 LTS 版本，可接收安全更新至 2029 年；Spring Boot 3.x 是当前活跃维护的主线版本
+2. **安全性** — 处理心理健康敏感数据，必须使用受安全补丁支持的框架版本
+3. **兼容性** — Spring Boot 3.x 基于 Jakarta EE 9+（`javax` → `jakarta` 命名空间），MyBatis-Plus 已提供 Spring Boot 3 专用 starter
+4. **现代特性** — 充分利用 Spring Boot 3 对原生镜像、虚拟线程、Observability 等特性的支持能力
+5. **前端活跃** — Vue 3、Vite、Element Plus 仍处于快速迭代期，社区生态健康
 
-**建议重新决策：**
+**后果：**
 
-- 升级至 Spring Boot 3.x（当前 3.2+）+ Java 17（LTS）
-- 前端技术栈（Vue 3 + Vite）当前仍然活跃维护，无需变更
-- MyBatis-Plus 已支持 Spring Boot 3.x，迁移成本可控
-
-**迁移优先级：** 高（P1）
+- ✅ 技术栈全部处于活跃维护期，安全补丁有保障
+- ✅ 后端 Spring Boot 3 + Java 17 性能优于上一代
+- ⚠️ Spring Boot 3 要求 JDK ≥ 17，部分老旧环境可能不兼容
+- ⚠️ Jakarta 命名空间变更导致与旧版 Spring Boot 2 二方包不兼容（本项目无此问题）
 
 ---
 
@@ -204,7 +205,7 @@ AI（LLM）仅用于以下两个场景：
 |---------|-------------------|------------|-------------------------------------|
 | ADR-001 | AI 不参与风险决策 | 已接受     | 否                                  |
 | ADR-002 | 双轨筛查机制      | 已接受     | 否                                  |
-| ADR-003 | 技术栈选择        | 需重新评估 | 是 — 升级至 Spring Boot 3 + Java 17 |
+| ADR-003 | 技术栈选择        | 已接受     | 否                                  |
 | ADR-004 | 风险分级模型      | 已接受     | 未来可细化                          |
 | ADR-005 | LLM 服务抽象      | 已接受     | 否                                  |
 | ADR-006 | 知情同意机制      | 已接受     | 是 — 补充版本升级和撤回机制         |

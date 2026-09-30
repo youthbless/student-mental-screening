@@ -145,7 +145,8 @@ public class ScaleService {
                 .orderByDesc(ScaleRecord::getId)
                 .last("LIMIT 1"));
         if (other == null) {
-            return null;
+            // 无另一量表历史数据时，视为安全（GREEN），不影响当前量表评级
+            return RiskLevel.GREEN;
         }
         return riskEngine.evaluate(otherType, other.getTotalScore(), parseAnswers(other.getAnswers()));
     }
@@ -200,4 +201,3 @@ public class ScaleService {
         return vo;
     }
 }
-

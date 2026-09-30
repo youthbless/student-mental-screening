@@ -1,4 +1,4 @@
-﻿package com.sms.service;
+package com.sms.service;
 
 import com.sms.common.enums.RiskLevel;
 import com.sms.common.enums.ScaleType;

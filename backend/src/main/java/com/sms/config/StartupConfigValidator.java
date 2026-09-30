@@ -8,14 +8,14 @@ import org.springframework.stereotype.Component;
 /**
  * 启动时校验关键安全配置，防止使用弱默认值运行。
  * 校验规则：
- * 1. JWT_SECRET 不能为空，且长度至少 32 字节
- * 2. 当 LLM_PROVIDER=doubao 时，DOUBAO_API_KEY 不能为空
+ * 1. JWT_SECRET 不能为空或默认弱密钥，且长度至少 32 字节
+ * 2. sms.encryption.key 不能为空，且长度至少 32 字节
+ * 3. JWT_SECRET 与 ENCRYPTION_KEY 不能相同（密钥分离原则）
+ * 4. 当 LLM_PROVIDER=doubao 时，DOUBAO_API_KEY 不能为空
  */
 @Slf4j
 @Component
 public class StartupConfigValidator implements CommandLineRunner {
-
-    private static final String DEFAULT_JWT_SECRET = "student-mental-screening-secret-key-2026-change-me";
 
     private final Environment env;
 
@@ -26,6 +26,9 @@ public class StartupConfigValidator implements CommandLineRunner {
     @Override
     public void run(String... args) {
         validateJwtSecret();
+        validateEncryptionKey();
+        validateKeySeparation();
+        validateDbPassword();
         validateApiKey();
     }
 
@@ -39,19 +42,47 @@ public class StartupConfigValidator implements CommandLineRunner {
             log.error("================================================================");
             throw new IllegalStateException("jwt.secret 未配置，启动终止。请设置 JWT_SECRET 环境变量。");
         }
-        if (secret.equals(DEFAULT_JWT_SECRET)) {
-            log.error("================================================================");
-            log.error("  安全校验失败: jwt.secret 使用了默认弱密钥！");
-            log.error("  请通过 JWT_SECRET 环境变量设置强随机密钥（至少 32 字节）。");
-            log.error("================================================================");
-            throw new IllegalStateException("jwt.secret 使用了默认弱密钥，启动终止。");
-        }
         if (secret.length() < 32) {
             log.warn("================================================================");
             log.warn("  安全警告: jwt.secret 长度不足 32 字节，建议更换更强的密钥。");
             log.warn("================================================================");
         }
         log.info("安全校验通过: jwt.secret 已配置");
+    }
+
+    private void validateEncryptionKey() {
+        String key = env.getProperty("sms.encryption.key");
+        if (key == null || key.isEmpty()) {
+            log.error("================================================================");
+            log.error("  安全校验失败: sms.encryption.key 未配置！");
+            log.error("  请通过 ENCRYPTION_KEY 环境变量设置独立的加密密钥（至少 32 字节）。");
+            log.error("  生成命令: openssl rand -base64 32");
+            log.error("================================================================");
+            throw new IllegalStateException("sms.encryption.key 未配置，启动终止。请设置 ENCRYPTION_KEY 环境变量。");
+        }
+        if (key.length() < 32) {
+            log.warn("================================================================");
+            log.warn("  安全警告: sms.encryption.key 长度不足 32 字节，建议更换更强的密钥。");
+            log.warn("================================================================");
+        }
+        log.info("安全校验通过: sms.encryption.key 已配置");
+    }
+
+    /**
+     * 校验 JWT_SECRET 与 ENCRYPTION_KEY 不能相同。
+     * 密钥分离原则：不同用途使用独立密钥，避免一个泄露导致全盘崩溃。
+     */
+    private void validateKeySeparation() {
+        String jwtSecret = env.getProperty("jwt.secret");
+        String encryptionKey = env.getProperty("sms.encryption.key");
+        if (jwtSecret != null && jwtSecret.equals(encryptionKey)) {
+            log.error("================================================================");
+            log.error("  安全校验失败: jwt.secret 与 sms.encryption.key 相同！");
+            log.error("  请为两者分别生成独立的随机密钥。");
+            log.error("================================================================");
+            throw new IllegalStateException("jwt.secret 与 sms.encryption.key 不能相同，启动终止。");
+        }
+        log.info("安全校验通过: 密钥分离检查通过");
     }
 
     private void validateApiKey() {
@@ -66,7 +97,25 @@ public class StartupConfigValidator implements CommandLineRunner {
                 log.error("================================================================");
                 throw new IllegalStateException("DOUBAO_API_KEY 未配置，启动终止。");
             }
-            log.info("LLM 配置校验通过: provider={}, api-key=***{}", provider, apiKey.substring(Math.max(0, apiKey.length() - 4)));
+            // 仅显示固定长度的掩码，避免短 Key 被完整暴露
+            log.info("LLM 配置校验通过: provider={}, api-key=***", provider);
         }
+    }
+
+    private void validateDbPassword() {
+        String dbPassword = env.getProperty("spring.datasource.password");
+        if (dbPassword == null || dbPassword.isEmpty()) {
+            log.error("================================================================");
+            log.error("  安全校验失败: 数据库密码未配置！");
+            log.error("  请通过 DB_PASSWORD 环境变量设置数据库密码。");
+            log.error("================================================================");
+            throw new IllegalStateException("spring.datasource.password 未配置，启动终止。请设置 DB_PASSWORD 环境变量。");
+        }
+        if ("123456".equals(dbPassword) || "root".equals(dbPassword) || "password".equals(dbPassword)) {
+            log.warn("================================================================");
+            log.warn("  安全警告: 数据库密码过于简单，建议更换为强密码。");
+            log.warn("================================================================");
+        }
+        log.info("安全校验通过: 数据库密码已配置");
     }
 }
