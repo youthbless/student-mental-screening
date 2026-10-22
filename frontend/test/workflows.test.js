@@ -1,0 +1,854 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import vm from 'node:vm'
+import { readFile } from 'node:fs/promises'
+import { webcrypto } from 'node:crypto'
+import { parse, compileScript } from '@vue/compiler-sfc'
+import * as vue from 'vue'
+import * as screening from '../src/utils/screening.js'
+import { createPinia, defineStore } from 'pinia'
+
+function storage(initial = {}) {
+  const items = new Map(Object.entries(initial))
+  return {
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => items.set(key, String(value)),
+    removeItem: (key) => items.delete(key)
+  }
+}
+
+function deferred() {
+  let resolve, reject
+  const promise = new Promise((ok, fail) => { resolve = ok; reject = fail })
+  return { promise, resolve, reject }
+}
+
+// 执行组件的真实 script setup，只替换 HTTP 和路由边界，不需要浏览器或新增测试依赖。
+async function loadScript(path, options = {}) {
+  const file = new URL('../src/' + path, import.meta.url)
+  const original = await readFile(file, 'utf8')
+  const source = path.endsWith('.vue') ? compileScript(parse(original).descriptor, { id: path }).content : original
+  const mounted = []
+  const unmounted = []
+  const navigations = []
+  const sessionStorage = options.storage ?? storage()
+  const apiNames = ['login', 'register', 'logout', 'getMe', 'getConsent', 'agreeConsent', 'withdrawConsent',
+    'getAssessments', 'getLatestAssessment', 'getAssessment', 'getScaleQuestions', 'submitScale',
+    'getScreeningBatch', 'getChatHistory', 'sendChat', 'clearChatHistory',
+    'getAdminUsers', 'createAdminUser', 'setAdminUserRole', 'setAdminUserStatus', 'resetAdminUserPassword',
+    'getAdminClasses', 'createAdminClass', 'updateAdminClass', 'deleteAdminClass', 'getClassStudents',
+    'getClassCandidates', 'assignClassStudent', 'removeClassStudent', 'getTeacherClasses', 'getTeacherStudents',
+    'getRiskList', 'getRiskPage', 'getRiskEvidence', 'reviewRisk', 'getDashboard', 'getTeacherTasks', 'getTeacherTaskResults', 'getTeacherTaskStatistics', 'publishScreeningTask', 'getStudentTasks', 'getStudentTask', 'getScreeningIntake', 'saveScreeningIntake', 'setScreeningSharing',
+    'getAdminKnowledge', 'getAdminKnowledgeDetail', 'createAdminKnowledge', 'updateAdminKnowledge', 'recordKnowledgeReview', 'setKnowledgeStatus', 'getKnowledgeVersions']
+  const api = Object.fromEntries(apiNames.map((name) => [name, async () => { throw new Error('未配置的 API: ' + name) }]))
+  Object.assign(api, options.api)
+  const router = { push: async (path) => navigations.push(path), replace: async (path) => navigations.push(path) }
+  router.beforeEach = (callback) => { router.guard = callback }
+  const modules = {
+    vue: { ...vue, onMounted: (callback) => mounted.push(callback), onBeforeUnmount: (callback) => unmounted.push(callback) },
+    'vue-router': { useRouter: () => router, useRoute: () => options.route ?? { path: '/student/tasks/42/scale', params: { taskId: '42' } },
+      createRouter: (config) => { router.routes = config.routes; return router }, createWebHistory: () => ({}) },
+    '@element-plus/icons-vue': { Refresh: {}, User: {}, Lock: {} },
+    echarts: { init: () => ({ setOption() {}, dispose() {}, resize() {} }) },
+    '@/api': api,
+    '@/utils/screening': screening,
+    '@/router': { clearAuthCache: options.clearAuthCache ?? (() => {}) },
+    '@/store/user': { useUserStore: () => options.userStore ?? { role: 'STUDENT' } },
+    pinia: { defineStore },
+    'element-plus': {
+      ElMessage: { success() {}, warning() {}, error() {} },
+      ElMessageBox: { confirm: options.confirm ?? (async () => {}) }
+    }
+  }
+  const context = vm.createContext({ console, sessionStorage, crypto: webcrypto, Date, TextEncoder, URL,
+    window: { addEventListener() {}, removeEventListener() {} } })
+  const module = new vm.SourceTextModule(source, { context, identifier: file.href })
+  const cache = new Map()
+  await module.link((name) => {
+    if (cache.has(name)) return cache.get(name)
+    const values = modules[name]
+    if (!values) throw new Error('未配置的模块: ' + name)
+    const synthetic = new vm.SyntheticModule(Object.keys(values), function () {
+      for (const [key, value] of Object.entries(values)) this.setExport(key, value)
+    }, { context })
+    cache.set(name, synthetic)
+    return synthetic
+  })
+  await module.evaluate()
+  const bindings = path.endsWith('.vue') ? module.namespace.default.setup({}, { expose() {} }) : module.namespace
+  return { bindings, navigations, storage: sessionStorage, mount: async () => Promise.all(mounted.map((callback) => callback())),
+    unmount: () => unmounted.forEach((callback) => callback()) }
+}
+
+test('知识详情切换或关闭后迟到响应不回填旧版本',async()=>{
+  const one=deferred(),two=deferred()
+  const {bindings:ui}=await loadScript('views/admin/Knowledge.vue',{api:{getAdminKnowledgeDetail:id=>id===1?one.promise:two.promise}})
+  const first=ui.openDetail(1),second=ui.openDetail(2);two.resolve({id:2,revision:5});await second
+  one.resolve({id:1,revision:1});await first;assert.equal(ui.detail.value.id,2)
+  const late=deferred(),h=await loadScript('views/admin/Knowledge.vue',{api:{getAdminKnowledgeDetail:()=>late.promise}})
+  const read=h.bindings.openDetail(3);h.bindings.closeDetail();late.resolve({id:3});await read;assert.equal(h.bindings.detail.value,null)
+})
+
+test('知识编辑冲突保留草稿和原修订号，不自动重试覆盖',async()=>{
+  const sent=[]
+  const {bindings:ui}=await loadScript('views/admin/Knowledge.vue',{api:{updateAdminKnowledge:async(id,body)=>{sent.push(body);throw new Error('版本冲突')}}})
+  ui.detail.value={id:7,revision:3,title:'原文'};ui.openEdit();ui.form.title='修改草稿';ui.editorRef.value={validate:async()=>true}
+  await ui.saveContent();assert.equal(ui.form.title,'修改草稿');assert.equal(ui.editorVisible.value,true);assert.equal(sent[0].expectedRevision,3)
+  assert.match(ui.editorError.value,/版本冲突/);assert.equal(ui.busy.value,false)
+})
+
+test('知识保存期间不重复提交，成功采用服务端停用的新版本',async()=>{
+  const pending=deferred();let calls=0
+  const {bindings:ui}=await loadScript('views/admin/Knowledge.vue',{api:{createAdminKnowledge:()=>{calls++;return pending.promise},getAdminKnowledge:async()=>({records:[],total:0,current:1})}})
+  ui.openCreate();ui.editorRef.value={validate:async()=>true};const first=ui.saveContent();await Promise.resolve();await ui.saveContent()
+  pending.resolve({id:9,currentVersion:1,revision:0,enabled:false});await first
+  assert.equal(calls,1);assert.equal(ui.detail.value.enabled,false);assert.equal(ui.editorVisible.value,false);assert.equal(ui.detailVisible.value,true)
+})
+
+test('知识审核需明确确认且绑定打开时修订号，登记后不会自动启用',async()=>{
+  let calls=0,payload
+  const {bindings:ui}=await loadScript('views/admin/Knowledge.vue',{api:{recordKnowledgeReview:async(id,body)=>{calls++;payload=body;return {id,revision:8,enabled:false,reviewerName:body.reviewerName}},getAdminKnowledge:async()=>({records:[],total:0,current:1})}})
+  ui.detail.value={id:4,revision:7,currentVersion:2,title:'虚构内容'};ui.openReview();ui.reviewRef.value={validate:async()=>true}
+  ui.reviewForm.reviewerName='虚构外部审核人';await ui.saveReview();assert.equal(calls,0)
+  ui.reviewConfirmed.value=true;await ui.saveReview();assert.equal(payload.expectedRevision,7);assert.equal(ui.detail.value.enabled,false);assert.equal(ui.reviewVisible.value,false)
+})
+
+test('知识审核冲突保留录入内容，不替换成最新版本重新登记',async()=>{
+  const {bindings:ui}=await loadScript('views/admin/Knowledge.vue',{api:{recordKnowledgeReview:async()=>{throw new Error('内容已变化')}}})
+  ui.detail.value={id:5,revision:2};ui.openReview();ui.reviewRef.value={validate:async()=>true};ui.reviewConfirmed.value=true;ui.reviewForm.reviewEvidence='虚构资料编号'
+  await ui.saveReview();assert.equal(ui.reviewVisible.value,true);assert.equal(ui.reviewForm.reviewEvidence,'虚构资料编号');assert.equal(ui.reviewTarget.value.revision,2);assert.match(ui.reviewError.value,/内容已变化/)
+})
+
+test('知识版本历史切换忽略旧响应，列表失败清除旧结果',async()=>{
+  const one=deferred(),two=deferred()
+  const {bindings:ui}=await loadScript('views/admin/Knowledge.vue',{api:{getKnowledgeVersions:id=>id===1?one.promise:two.promise,getAdminKnowledge:async()=>{throw new Error('失败')}}})
+  const first=ui.openHistory({id:1,title:'一'}),second=ui.openHistory({id:2,title:'二'})
+  two.resolve({records:[{id:20}],total:1,current:1});await second;one.resolve({records:[{id:10}],total:1,current:1});await first
+  assert.equal(ui.history.value[0].id,20);ui.items.value=[{id:1}];await ui.loadList();assert.equal(ui.items.value.length,0);assert.equal(ui.listError.value,true)
+})
+
+test('知识来源链接仅接受无凭据的 HTTP(S)，正文模板不执行 HTML',async()=>{
+  const {bindings:ui}=await loadScript('views/admin/Knowledge.vue')
+  assert.equal(ui.safeSource('javascript:alert(1)'),null);assert.equal(ui.safeSource('https://user:password@example.org'),null)
+  assert.equal(ui.safeSource('file:///C:/private'),null);assert.equal(ui.safeSource('https://example.org/a'),'https://example.org/a')
+  const template=await readFile(new URL('../src/views/admin/Knowledge.vue',import.meta.url),'utf8');assert.equal(template.includes('v-html'),false)
+})
+
+test('知识启停使用当前修订号，取消确认不提交，卸载后响应失效',async()=>{
+  let calls=0
+  const cancelled=await loadScript('views/admin/Knowledge.vue',{confirm:async()=>{throw 'cancel'},api:{setKnowledgeStatus:async()=>{calls++}}})
+  cancelled.bindings.detail.value={id:1,revision:8,enabled:false};await cancelled.bindings.changeStatus();assert.equal(calls,0)
+  const late=deferred(),h=await loadScript('views/admin/Knowledge.vue',{api:{getAdminKnowledgeDetail:()=>late.promise}})
+  const request=h.bindings.openDetail(1);h.unmount();late.resolve({id:1});await request;assert.equal(h.bindings.detail.value,null)
+})
+
+test('统计切换任务立即清空旧数据，迟到响应不覆盖新任务',async()=>{
+  const one=deferred(),two=deferred()
+  const {bindings:ui}=await loadScript('views/teacher/TaskStatistics.vue',{api:{getTeacherTaskStatistics:id=>id===1?one.promise:two.promise}})
+  const first=ui.openStatistics(1);ui.statistics.value={taskId:1}
+  const second=ui.openStatistics(2);assert.equal(ui.statistics.value,null)
+  two.resolve({taskId:2});await second;one.resolve({taskId:1});await first
+  assert.equal(ui.statistics.value.taskId,2);assert.equal(ui.selectedId.value,2)
+})
+
+test('统计刷新被拒绝后清除旧人数，不把失败显示成零值',async()=>{
+  const {bindings:ui}=await loadScript('views/teacher/TaskStatistics.vue',{api:{getTeacherTaskStatistics:async()=>{throw new Error('404')}}})
+  ui.statistics.value={visibleCount:5};await ui.openStatistics(1)
+  assert.equal(ui.statistics.value,null);assert.equal(ui.statisticsError.value,true);assert.equal(ui.statisticsLoading.value,false)
+})
+
+test('任务列表刷新或卸载使旧统计响应失效',async()=>{
+  const pending=deferred()
+  const h=await loadScript('views/teacher/TaskStatistics.vue',{api:{getTeacherTaskStatistics:()=>pending.promise,getTeacherTasks:async()=>({records:[],total:0,current:1})}}),ui=h.bindings
+  const request=ui.openStatistics(1);await ui.loadTasks(1);pending.resolve({taskId:1});await request
+  assert.equal(ui.statistics.value,null);assert.equal(ui.selectedId.value,null)
+  const late=deferred();const other=await loadScript('views/teacher/TaskStatistics.vue',{api:{getTeacherTaskStatistics:()=>late.promise}})
+  const inFlight=other.bindings.openStatistics(2);other.unmount();late.resolve({taskId:2});await inFlight
+  assert.equal(other.bindings.statistics.value,null)
+})
+
+test('未选择任务不自动汇总历史，合法任务查询参数才发统计请求',async()=>{
+  let calls=0;const api={getTeacherTasks:async()=>({records:[],total:0,current:1}),getTeacherTaskStatistics:async()=>{calls++;return {taskId:8}}}
+  const empty=await loadScript('views/teacher/TaskStatistics.vue',{api,route:{query:{}}});await empty.mount();assert.equal(calls,0)
+  const chosen=await loadScript('views/teacher/TaskStatistics.vue',{api,route:{query:{taskId:'8'}}});await chosen.mount();assert.equal(calls,1)
+  await chosen.bindings.openStatistics(9);assert.equal(chosen.navigations.at(-1).query.taskId,'9');assert.equal(calls,2)
+  await chosen.bindings.openStatistics('bad');assert.equal(calls,2);assert.equal(chosen.bindings.statisticsError.value,true)
+})
+
+test('统计成功的零值可展示，未知依据独立且零分布不除零',async()=>{
+  const {bindings:ui}=await loadScript('views/teacher/TaskStatistics.vue',{api:{getTeacherTaskStatistics:async()=>({visibleCount:0})}})
+  await ui.openStatistics(1);assert.equal(ui.statistics.value.visibleCount,0);assert.equal(ui.statisticsError.value,false)
+  assert.equal(ui.barWidth(0,0),'0%');assert.equal(ui.distribution({LEGACY:2},ui.UNKNOWN_TEXT)[0].count,2)
+  assert.equal(ui.severityDistribution({NONE:0})[0].label,'无或极轻')
+})
+
+test('任务的分类统计入口携带具体任务，不打开全部历史',async()=>{
+  const h=await loadScript('views/teacher/Tasks.vue');h.bindings.openStatistics({id:18})
+  assert.equal(h.navigations[0].path,'/teacher/statistics');assert.equal(h.navigations[0].query.taskId,'18')
+})
+
+test('教师切换任务立即清空结果，旧响应不能覆盖新任务', async () => {
+  const old=deferred(), latest=deferred()
+  const h=await loadScript('views/teacher/Tasks.vue',{api:{getTeacherTaskResults:id=>id===1?old.promise:latest.promise}})
+  const ui=h.bindings, first=ui.openResults({id:1,title:'旧任务'})
+  ui.results.value=[{studentId:11}]
+  const second=ui.openResults({id:2,title:'新任务'})
+  assert.equal(ui.results.value.length,0)
+  latest.resolve({records:[{studentId:22}],total:1,current:1}); await second
+  old.resolve({records:[{studentId:11}],total:1,current:1}); await first
+  assert.equal(ui.results.value[0].studentId,22); assert.equal(ui.selectedTask.value.id,2)
+})
+
+test('结果刷新撤销摘要，拒绝请求清除上次健康数据和人数', async () => {
+  let fail=false
+  const h=await loadScript('views/teacher/Tasks.vue',{api:{getTeacherTaskResults:async()=>{
+    if(fail)throw new Error('404')
+    return {records:[{studentId:10,summaryShared:false,duration:null,impact:null}],total:1,current:1}
+  }}})
+  const ui=h.bindings; ui.selectedTask.value={id:1}; ui.resultsVisible.value=true
+  ui.results.value=[{studentId:10,summaryShared:true,duration:'OVER_THREE_MONTHS'}]
+  const refreshing=ui.loadResults(1); assert.equal(ui.results.value.length,0); await refreshing
+  assert.equal(ui.results.value[0].summaryShared,false); assert.equal(ui.results.value[0].duration,null)
+  fail=true; await ui.loadResults(1)
+  assert.equal(ui.results.value.length,0); assert.equal(ui.resultsTotal.value,0); assert.equal(ui.resultsError.value,true)
+})
+
+test('关闭结果或刷新任务列表后迟到结果不能重新显示', async () => {
+  const pending=deferred()
+  const h=await loadScript('views/teacher/Tasks.vue',{api:{getTeacherTaskResults:()=>pending.promise,getTeacherTasks:async()=>({records:[],total:0,current:1})}})
+  const ui=h.bindings, request=ui.openResults({id:1})
+  await ui.loadTasks(1)
+  pending.resolve({records:[{studentId:10}],total:1,current:1}); await request
+  assert.equal(ui.resultsVisible.value,false); assert.equal(ui.results.value.length,0); assert.equal(ui.selectedTask.value,null)
+  const late=deferred(); const second=await loadScript('views/teacher/Tasks.vue',{api:{getTeacherTaskResults:()=>late.promise}})
+  const opening=second.bindings.openResults({id:2}); second.unmount()
+  late.resolve({records:[{studentId:12}],total:1,current:1}); await opening
+  assert.equal(second.bindings.results.value.length,0)
+})
+
+test('部分结果、旧版未知与零分分别呈现，不把缺失当阴性', async () => {
+  const {bindings:ui}=await loadScript('views/teacher/Tasks.vue')
+  assert.equal(ui.scoreText(null,null),'—'); assert.match(ui.scoreText(0,'NONE'),/^0 分/)
+  assert.equal(ui.focusText({completionStatus:'IN_PROGRESS',focusDirection:'BOTH'}),'本轮未完成')
+  assert.equal(ui.focusText({completionStatus:'COMPLETED',focusDirection:null}),'未记录全轮分类')
+  assert.equal(ui.flagText({completionStatus:'IN_PROGRESS'},null),'未记录')
+  assert.equal(ui.flagText({completionStatus:'IN_PROGRESS',ruleVersion:'v1'},false),'已提交信息未触发')
+  assert.equal(ui.contextText('impact','DECLINED'),'未提供（不愿回答）')
+})
+
+test('教师切换班级后旧名单响应不能覆盖新名单', async () => {
+  const old = deferred(), latest = deferred()
+  const h = await loadScript('views/teacher/Classes.vue', { api: {
+    getTeacherStudents: (id) => id === 1 ? old.promise : latest.promise
+  } })
+  const first = h.bindings.openMembers({ id: 1 }), second = h.bindings.openMembers({ id: 2 })
+  latest.resolve({ records: [{ id: 22 }], total: 1, current: 1 }); await second
+  old.resolve({ records: [{ id: 11 }], total: 1, current: 1 }); await first
+  assert.equal(h.bindings.members.value[0].id, 22)
+})
+
+test('负责关系重新查询或名单请求被拒绝时清除旧学生数据', async () => {
+  const h = await loadScript('views/teacher/Classes.vue', { api: {
+    getTeacherStudents: async () => { throw new Error('not found') },
+    getTeacherClasses: async () => { throw new Error('unavailable') }
+  } })
+  const ui = h.bindings
+  ui.members.value = [{ id: 4 }]; ui.selectedClass.value = { id: 1 }
+  await ui.loadMembers(1)
+  assert.equal(ui.members.value.length, 0); assert.equal(ui.membersError.value, true)
+  ui.membersVisible.value = true; ui.members.value = [{ id: 4 }]; ui.classes.value = [{ id: 1 }]
+  await ui.loadClasses(1)
+  assert.equal(ui.membersVisible.value, false); assert.equal(ui.members.value.length, 0)
+  assert.equal(ui.classes.value.length, 0); assert.equal(ui.loadError.value, true)
+})
+
+test('预警筛选忽略过期响应，失败时不保留上次预警', async () => {
+  const old = deferred(), latest = deferred()
+  const h = await loadScript('views/admin/RiskList.vue', { api: {
+    getRiskPage: ({status}) => status === 'PENDING' ? old.promise : latest.promise
+  } })
+  const ui = h.bindings
+  ui.status.value = 'PENDING'; const first = ui.load()
+  ui.status.value = 'REVIEWED'; const second = ui.load()
+  latest.resolve({records:[{ id: 2 }],total:1,current:1}); await second; old.resolve({records:[{ id: 1 }],total:1,current:1}); await first
+  assert.equal(ui.list.value[0].id, 2)
+  const failed = await loadScript('views/admin/RiskList.vue', { api: { getRiskPage: async () => { throw new Error('403') } } })
+  failed.bindings.list.value = [{ id: 1 }]; await failed.bindings.load()
+  assert.equal(failed.bindings.list.value.length, 0); assert.equal(failed.bindings.loadError.value, true)
+})
+
+test('审核提交中拒绝重复请求，失败保留备注和窗口', async () => {
+  const pending = deferred(); let calls = 0
+  const h = await loadScript('views/admin/RiskList.vue', { api: {
+    getRiskEvidence:async()=>({id:10,status:'PENDING',reviewVersion:3}),
+    reviewRisk: async () => { calls++; await pending.promise }
+  } })
+  const ui = h.bindings; await ui.openReview({ id: 10 }); ui.reviewRemark.value = '核实备注'
+  ui.reviewSuggestion.value='NEEDS_VERIFICATION';ui.reviewAcknowledged.value=true
+  const first = ui.onConfirm(); await ui.onConfirm(); assert.equal(calls, 1)
+  pending.reject(new Error('权限已变化')); await first
+  assert.equal(ui.dialogVisible.value, true); assert.equal(ui.reviewRemark.value, '核实备注')
+  assert.equal(ui.submitting.value, false)
+  assert.equal(ui.reviewSuggestion.value,'NEEDS_VERIFICATION');assert.equal(ui.reviewContext.value,null)
+  assert.equal(ui.canSubmitReview(),false)
+})
+
+test('复核必须重新读取当前依据并选择建议、说明和人工确认',async()=>{
+  const {bindings:ui}=await loadScript('views/admin/RiskList.vue',{api:{getRiskEvidence:async()=>({id:1,status:'PENDING',reviewVersion:0})}})
+  await ui.openReview({id:1,reviewVersion:99});assert.equal(ui.reviewContext.value.reviewVersion,0)
+  assert.equal(ui.canSubmitReview(),false);ui.reviewSuggestion.value='NEEDS_VERIFICATION';ui.reviewRemark.value=' \t '
+  ui.reviewAcknowledged.value=true;assert.equal(ui.canSubmitReview(),false)
+  ui.reviewRemark.value='等待联系核实';assert.equal(ui.canSubmitReview(),true)
+  ui.reviewRemark.value='a'.repeat(501);assert.equal(ui.canSubmitReview(),false)
+})
+
+test('保存待核实传回已读版本，不自行替换为最新值',async()=>{
+  let saved
+  const {bindings:ui}=await loadScript('views/admin/RiskList.vue',{api:{
+    getRiskEvidence:async()=>({id:1,status:'PENDING',reviewVersion:7}),
+    reviewRisk:async(id,body)=>{saved={id,...body}},getRiskPage:async()=>({records:[],total:0,current:1})
+  }})
+  await ui.openReview({id:1});ui.reviewSuggestion.value='NEEDS_VERIFICATION';ui.reviewRemark.value='尚待核实';ui.reviewAcknowledged.value=true
+  await ui.onConfirm();assert.equal(saved.expectedVersion,7);assert.equal(saved.reviewSuggestion,'NEEDS_VERIFICATION')
+  assert.equal(ui.dialogVisible.value,false);assert.equal(ui.reviewRemark.value,'')
+})
+
+test('冲突后保留全部草稿，重新读取并人工确认后才能再提交',async()=>{
+  let version=1,calls=0
+  const {bindings:ui}=await loadScript('views/admin/RiskList.vue',{api:{
+    getRiskEvidence:async()=>({id:1,status:'PENDING',reviewVersion:version,reviewRemark:'服务器旧说明'}),
+    reviewRisk:async()=>{calls++;throw new Error('409')}
+  }})
+  await ui.openReview({id:1});ui.reviewSuggestion.value='MEDICAL_ASSESSMENT';ui.reviewRemark.value='本次核实说明';ui.reviewAcknowledged.value=true
+  await ui.onConfirm();await ui.onConfirm();assert.equal(calls,1);assert.equal(ui.reviewRemark.value,'本次核实说明')
+  version=2;await ui.readReviewContext(true);assert.equal(ui.reviewContext.value.reviewVersion,2)
+  assert.equal(ui.reviewRemark.value,'本次核实说明');assert.equal(ui.reviewSuggestion.value,'MEDICAL_ASSESSMENT')
+  assert.equal(ui.canSubmitReview(),false);ui.reviewAcknowledged.value=true;assert.equal(ui.canSubmitReview(),true)
+})
+
+test('已复核、读取失败与缺少版本均不能写入',async()=>{
+  for(const row of [{status:'REVIEWED',reviewVersion:1},{status:'PENDING'}]) {
+    let calls=0;const {bindings:ui}=await loadScript('views/admin/RiskList.vue',{api:{getRiskEvidence:async()=>row,reviewRisk:async()=>calls++}})
+    await ui.openReview({id:1});ui.reviewSuggestion.value='SUPPORT_PROVIDED';ui.reviewRemark.value='说明';ui.reviewAcknowledged.value=true
+    await ui.onConfirm();assert.equal(calls,0)
+  }
+  const {bindings:ui}=await loadScript('views/admin/RiskList.vue',{api:{getRiskEvidence:async()=>{throw new Error('404')}}})
+  await ui.openReview({id:1});assert.equal(ui.reviewContext.value,null);assert.ok(ui.reviewError.value)
+})
+
+test('关闭、切换和卸载使复核依据迟到响应失效',async()=>{
+  const one=deferred(),two=deferred()
+  const h=await loadScript('views/admin/RiskList.vue',{api:{getRiskEvidence:id=>id===1?one.promise:two.promise}}),ui=h.bindings
+  const first=ui.openReview({id:1}),second=ui.openReview({id:2})
+  two.resolve({id:2,status:'PENDING',reviewVersion:0});await second
+  one.resolve({id:1,status:'PENDING',reviewVersion:0});await first;assert.equal(ui.reviewContext.value.id,2)
+  ui.closeReview();assert.equal(ui.reviewContext.value,null);assert.equal(ui.reviewAcknowledged.value,false)
+  const late=deferred();const other=await loadScript('views/admin/RiskList.vue',{api:{getRiskEvidence:()=>late.promise}})
+  const request=other.bindings.openReview({id:3});other.unmount();late.resolve({id:3,status:'PENDING',reviewVersion:1});await request
+  assert.equal(other.bindings.reviewContext.value,null)
+})
+
+test('复核成功后末页空出时返回有效页，保留旧记录未分类提示',async()=>{
+  const pages=[];const {bindings:ui}=await loadScript('views/admin/RiskList.vue',{api:{
+    getRiskEvidence:async()=>({id:1,status:'PENDING',reviewVersion:0}),reviewRisk:async()=>{},
+    getRiskPage:async({page})=>{pages.push(page);return {records:page===2?[]:[{id:5}],total:10,current:page}}
+  }})
+  ui.page.value=2;await ui.openReview({id:1});ui.reviewSuggestion.value='CAMPUS_ASSESSMENT';ui.reviewRemark.value='说明';ui.reviewAcknowledged.value=true
+  await ui.onConfirm();assert.deepEqual(pages,[2,1]);assert.equal(ui.page.value,1)
+  assert.match(ui.suggestionText(null),/未记录/)
+})
+
+test('切换预警依据时清空上条记录，迟到响应不能覆盖当前记录', async () => {
+  const old=deferred(), latest=deferred()
+  const {bindings:ui}=await loadScript('views/admin/RiskList.vue',{api:{getRiskEvidence:id=>id===1?old.promise:latest.promise}})
+  const first=ui.openEvidence({id:1});ui.evidence.value={id:1,reason:'旧依据'}
+  const second=ui.openEvidence({id:2});assert.equal(ui.evidence.value,null)
+  latest.resolve({id:2});await second;old.resolve({id:1});await first
+  assert.equal(ui.evidence.value.id,2)
+})
+
+test('预警依据被拒绝或关闭后不会继续显示旧信息', async () => {
+  const h=await loadScript('views/admin/RiskList.vue',{api:{getRiskEvidence:async()=>{throw new Error('404')}}})
+  h.bindings.evidence.value={id:1};await h.bindings.openEvidence({id:1})
+  assert.equal(h.bindings.evidence.value,null);assert.equal(h.bindings.evidenceError.value,true)
+  const pending=deferred(), late=await loadScript('views/admin/RiskList.vue',{api:{getRiskEvidence:()=>pending.promise}})
+  const request=late.bindings.openEvidence({id:2});late.bindings.closeEvidence()
+  pending.resolve({id:2});await request
+  assert.equal(late.bindings.evidence.value,null);assert.equal(late.bindings.evidenceVisible.value,false)
+})
+
+test('刷新或离开预警页面使依据和分页响应失效', async () => {
+  const pending=deferred()
+  const h=await loadScript('views/admin/RiskList.vue',{api:{getRiskPage:()=>pending.promise}})
+  h.bindings.evidenceVisible.value=true;h.bindings.evidence.value={id:1}
+  const request=h.bindings.load(2)
+  assert.equal(h.bindings.evidence.value,null);assert.equal(h.bindings.evidenceVisible.value,false)
+  h.unmount();pending.resolve({records:[{id:3}],total:11,current:2});await request
+  assert.equal(h.bindings.list.value.length,0);assert.equal(h.bindings.total.value,0)
+})
+
+test('预警依据区分未提交安全项、零分、未触发及未知版本', async () => {
+  const {bindings:ui}=await loadScript('views/admin/RiskList.vue')
+  assert.match(ui.safetyText({evidenceStatus:'AVAILABLE',phq9Score:null,safetyConcern:false}),/尚无/)
+  assert.match(ui.safetyText({evidenceStatus:'AVAILABLE',phq9Score:1,safetyConcern:true}),/非零/)
+  assert.equal(ui.safetyText({evidenceStatus:'UNAVAILABLE'}),'依据未记录')
+  const sources=ui.evidenceSources({phq9Score:0,phq9Severity:'NONE',phq9CutoffHit:false,reviewCutoff:10})
+  assert.match(sources[0].score,/0 分/);assert.equal(sources[1].score,'当时未提交');assert.equal(sources[1].cutoff,'—')
+})
+
+test('管理员与教师登录后进入各自职责首页', async () => {
+  for (const [role, path] of [['ADMIN', '/admin/users'], ['COUNSELOR', '/teacher/classes']]) {
+    const h = await loadScript('views/Login.vue', { userStore: { role, login: async () => ({ consentAgreed: true }) } })
+    h.bindings.form.username = 'test'; h.bindings.form.password = 'test-only'
+    await h.bindings.onSubmit(); assert.equal(h.navigations[0], path)
+  }
+})
+
+test('路由拒绝跨角色入口并返回各自首页', async () => {
+  for (const [role, targetRoles, path] of [['ADMIN', ['COUNSELOR'], '/admin/users'], ['COUNSELOR', ['ADMIN'], '/teacher/classes']]) {
+    const h = await loadScript('router/index.js', { api: { getMe: async () => ({ role }) } })
+    const result = await h.bindings.default.guard({ path: '/restricted', meta: { roles: targetRoles } })
+    assert.equal(result, path)
+  }
+})
+
+test('统计失败有错误状态，组件卸载后迟到的响应不绘图', async () => {
+  const pending = deferred()
+  const h = await loadScript('views/admin/Dashboard.vue', { api: { getDashboard: () => pending.promise } })
+  const loading = h.bindings.loadDashboard(); h.unmount()
+  pending.resolve({ studentCount: 999 }); await loading
+  assert.equal(h.bindings.data.value.studentCount, 0)
+  const failed = await loadScript('views/admin/Dashboard.vue', { api: { getDashboard: async () => { throw new Error('403') } } })
+  await failed.bindings.loadDashboard(); assert.equal(failed.bindings.loadError.value, true)
+})
+
+test('班级名单切换时旧班级响应不覆盖新班级名单', async () => {
+  const old = deferred(), latest = deferred()
+  const harness = await loadScript('views/admin/Classes.vue', { api: {
+    getClassStudents: (id) => id === 1 ? old.promise : latest.promise
+  } })
+  const first = harness.bindings.openMembers({ id: 1, className: '一班' })
+  const second = harness.bindings.openMembers({ id: 2, className: '二班' })
+  latest.resolve({ records: [{ id: 22 }], current: 1, total: 1 }); await second
+  old.resolve({ records: [{ id: 11 }], current: 1, total: 1 }); await first
+  assert.equal(harness.bindings.members.value[0].id, 22)
+})
+
+test('教师搜索遵守账号接口50字限制，长搜索使此前的响应失效', async () => {
+  const pending = deferred(), calls = []
+  const harness = await loadScript('views/admin/Classes.vue', { api: {
+    getAdminUsers: (params) => { calls.push(params); return pending.promise }
+  } })
+  const ui = harness.bindings
+  const previous = ui.searchTeachers('a'.repeat(50))
+  assert.equal(calls.length, 1); assert.equal(calls[0].keyword.length, 50)
+  assert.equal(ui.teacherLoading.value, true)
+  await ui.searchTeachers('a'.repeat(51))
+  assert.equal(calls.length, 1); assert.equal(ui.teacherLoading.value, false)
+  pending.resolve({ records: [{ id: 2, username: 'stale-teacher' }] }); await previous
+  assert.equal(ui.teachers.value.length, 0)
+})
+
+test('创建班级失败保留表单，成功后关闭并刷新列表', async () => {
+  let fail = true, reloads = 0
+  const harness = await loadScript('views/admin/Classes.vue', { api: {
+    getAdminUsers: async () => ({ records: [] }),
+    createAdminClass: async () => { if (fail) throw new Error('名称重复') },
+    getAdminClasses: async () => { reloads++; return { records: [], current: 1, total: 0 } }
+  } })
+  const ui = harness.bindings
+  await ui.openClass(); ui.classRef.value = { validate: async () => true }
+  ui.classForm.className = '一班'; ui.classForm.teacherId = 2
+  await ui.saveClass()
+  assert.equal(ui.classVisible.value, true); assert.equal(ui.classForm.className, '一班'); assert.equal(reloads, 0)
+  fail = false; await ui.saveClass()
+  assert.equal(ui.classVisible.value, false); assert.equal(reloads, 1)
+})
+
+test('取消学生移班不调用接口，也不改本地班级', async () => {
+  let calls = 0
+  const harness = await loadScript('views/admin/Classes.vue', { confirm: async () => { throw 'cancel' }, api: {
+    assignClassStudent: async () => { calls++ }
+  } })
+  harness.bindings.selectedClass.value = { id: 10, className: '一班' }
+  const student = { id: 7, classId: 11, className: '二班' }
+  await harness.bindings.assignStudent(student)
+  assert.equal(calls, 0); assert.equal(student.classId, 11); assert.equal(harness.bindings.busy.value, false)
+})
+
+test('移班发送原班级作为并发条件，冲突时不宣称成功', async () => {
+  const calls = []
+  const harness = await loadScript('views/admin/Classes.vue', { api: {
+    assignClassStudent: async (...args) => { calls.push(args); throw new Error('归属已变化') }
+  } })
+  harness.bindings.selectedClass.value = { id: 10, className: '一班' }
+  const student = { id: 7, classId: 11, className: '二班' }
+  await harness.bindings.assignStudent(student)
+  assert.deepEqual(calls, [[10, 7, 11]]); assert.equal(student.classId, 11)
+})
+
+test('加入本班成功后刷新班级人数、成员与候选列表', async () => {
+  let assigned = 0, members = 0, classes = 0, candidates = 0
+  const page = { records: [], current: 1, total: 0 }
+  const harness = await loadScript('views/admin/Classes.vue', { api: {
+    assignClassStudent: async (group, student, previous) => { assert.equal(group, 10); assert.equal(student, 7); assert.equal(previous, null); assigned++ },
+    getClassStudents: async () => { members++; return page }, getAdminClasses: async () => { classes++; return page },
+    getClassCandidates: async () => { candidates++; return page }
+  } })
+  harness.bindings.selectedClass.value = { id: 10, className: '一班' }
+  await harness.bindings.assignStudent({ id: 7, classId: null })
+  assert.deepEqual([assigned, members, classes, candidates], [1, 1, 1, 1])
+})
+
+test('有学生的班级不触发删除，取消删除空班也不调用接口', async () => {
+  let calls = 0
+  const harness = await loadScript('views/admin/Classes.vue', { confirm: async () => { throw 'cancel' }, api: {
+    deleteAdminClass: async () => { calls++ }
+  } })
+  await harness.bindings.removeClass({ id: 10, studentCount: 1 })
+  await harness.bindings.removeClass({ id: 11, studentCount: 0 })
+  assert.equal(calls, 0)
+})
+
+test('账号列表保留停用筛选值，翻页乱序响应不覆盖新结果', async () => {
+  const second = deferred(), third = deferred()
+  const calls = []
+  const harness = await loadScript('views/admin/Users.vue', { api: {
+    getAdminUsers: (params) => { calls.push(params); return params.page === 2 ? second.promise : third.promise }
+  } })
+  harness.bindings.filters.enabled = false
+  const old = harness.bindings.loadUsers(2), current = harness.bindings.loadUsers(3)
+  third.resolve({ records: [{ id: 30 }], current: 3, total: 31 })
+  await current
+  second.resolve({ records: [{ id: 20 }], current: 2, total: 31 })
+  await old
+  assert.equal(calls[0].enabled, false)
+  assert.equal(harness.bindings.page.value, 3)
+  assert.equal(harness.bindings.users.value[0].id, 30)
+})
+
+test('创建账号成功才关闭表单并刷新列表，提交中防止重复创建', async () => {
+  const pending = deferred()
+  let creates = 0, queries = 0
+  const harness = await loadScript('views/admin/Users.vue', { api: {
+    createAdminUser: async () => { creates++; return pending.promise },
+    getAdminUsers: async () => { queries++; return { records: [], current: 1, total: 0 } }
+  } })
+  const ui = harness.bindings
+  ui.openCreate()
+  ui.createRef.value = { validate: async () => true }
+  ui.createForm.password = 'ExamplePass123!'
+  const first = ui.submitCreate(), second = ui.submitCreate()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(creates, 1)
+  assert.equal(ui.createVisible.value, true)
+  assert.equal(queries, 0)
+  pending.resolve({ id: 7 })
+  await Promise.all([first, second])
+  assert.equal(ui.createVisible.value, false)
+  assert.equal(ui.createForm.password, '')
+  assert.equal(queries, 1)
+})
+
+test('创建失败时保留表单和输入，不宣称创建成功', async () => {
+  const harness = await loadScript('views/admin/Users.vue', { api: {
+    createAdminUser: async () => { throw new Error('学号重复') }
+  } })
+  const ui = harness.bindings
+  ui.openCreate()
+  ui.createRef.value = { validate: async () => true }
+  ui.createForm.username = 'new-user'
+  await ui.submitCreate()
+  assert.equal(ui.createVisible.value, true)
+  assert.equal(ui.createForm.username, 'new-user')
+  assert.equal(ui.saving.value, false)
+})
+
+test('取消停用时不调用接口也不更改列表中的状态', async () => {
+  let changes = 0
+  const harness = await loadScript('views/admin/Users.vue', { confirm: async () => { throw 'cancel' }, api: {
+    setAdminUserStatus: async () => { changes++ }
+  } })
+  const user = { id: 7, username: 'student', enabled: true }
+  await harness.bindings.toggleStatus(user)
+  assert.equal(changes, 0)
+  assert.equal(user.enabled, true)
+  assert.equal(harness.bindings.changingStatus.value, null)
+})
+
+test('重置本人密码成功后清除身份并转到登录页', async () => {
+  let cleared = 0, reset = 0
+  const harness = await loadScript('views/admin/Users.vue', {
+    userStore: { user: { id: 1 }, clearSession: () => { cleared++ } }, api: {
+      resetAdminUserPassword: async (id, password) => { assert.equal(id, 1); assert.equal(password, 'NewPassword123!'); reset++ }
+    }
+  })
+  const ui = harness.bindings
+  ui.openReset({ id: 1, username: 'admin' })
+  ui.resetRef.value = { validate: async () => true }
+  ui.resetForm.password = ui.resetForm.confirmPassword = 'NewPassword123!'
+  await ui.submitReset()
+  assert.equal(reset, 1)
+  assert.equal(cleared, 1)
+  assert.deepEqual(harness.navigations, ['/login'])
+  assert.equal(ui.resetForm.password, '')
+})
+
+test('角色保存失败时保留选择且不使当前管理员退出', async () => {
+  let cleared = 0
+  const harness = await loadScript('views/admin/Users.vue', {
+    userStore: { user: { id: 1 }, clearSession: () => { cleared++ } }, api: {
+      setAdminUserRole: async () => { throw new Error('最后一个管理员') }
+    }
+  })
+  const ui = harness.bindings
+  ui.openRole({ id: 1, role: 'ADMIN', username: 'admin' })
+  ui.roleRef.value = { validate: async () => true }
+  ui.roleForm.role = 'COUNSELOR'
+  await ui.submitRole()
+  assert.equal(ui.roleVisible.value, true)
+  assert.equal(ui.roleForm.role, 'COUNSELOR')
+  assert.equal(cleared, 0)
+})
+
+test('报告页使用真实分页响应并可加载第二页', async () => {
+  const pages = [
+    { records: Array.from({ length: 10 }, (_, id) => ({ id })), current: 1, total: 12 },
+    { records: [{ id: 10 }, { id: 11 }], current: 2, total: 12 }
+  ]
+  const harness = await loadScript('views/student/Report.vue', { api: {
+    getAssessments: async (page, size) => { assert.equal(size, 10); return pages[page - 1] },
+    getLatestAssessment: async () => ({ id: 11 })
+  } })
+  await harness.mount()
+  assert.equal(harness.bindings.list.value.length, 10)
+  assert.equal(harness.bindings.total.value, 12)
+  await harness.bindings.loadHistory(2)
+  assert.equal(harness.bindings.page.value, 2)
+  assert.equal(harness.bindings.list.value.length, 2)
+})
+
+test('快速翻页时旧响应不覆盖新的页面', async () => {
+  const second = deferred(), third = deferred()
+  const harness = await loadScript('views/student/Report.vue', { api: {
+    getAssessments: (page) => page === 2 ? second.promise : third.promise
+  } })
+  const pendingSecond = harness.bindings.loadHistory(2)
+  const pendingThird = harness.bindings.loadHistory(3)
+  third.resolve({ records: [{ id: 30 }], current: 3, total: 31 })
+  await pendingThird
+  second.resolve({ records: [{ id: 20 }], current: 2, total: 31 })
+  await pendingSecond
+  assert.equal(harness.bindings.page.value, 3)
+  assert.equal(harness.bindings.list.value[0].id, 30)
+  assert.equal(harness.bindings.loadingHistory.value, false)
+})
+
+test('退出必须等待服务端确认才清除身份', async () => {
+  const pending = deferred()
+  const sessionStorage = storage({ sms_user: JSON.stringify({ id: 7, username: 'student', role: 'STUDENT' }) })
+  let cacheCleared = 0
+  const harness = await loadScript('store/user.js', { storage: sessionStorage,
+    api: { logout: () => pending.promise }, clearAuthCache: () => { cacheCleared++ } })
+  const store = harness.bindings.useUserStore(createPinia())
+  const logout = store.logout()
+  assert.equal(store.user.id, 7)
+  assert.notEqual(sessionStorage.getItem('sms_user'), null)
+  assert.equal(cacheCleared, 0)
+  pending.resolve()
+  await logout
+  assert.equal(store.user, null)
+  assert.equal(sessionStorage.getItem('sms_user'), null)
+  assert.equal(cacheCleared, 1)
+})
+
+test('服务端退出失败时保留身份，不能宣称已经退出', async () => {
+  const sessionStorage = storage({ sms_user: JSON.stringify({ id: 7, role: 'STUDENT' }) })
+  const harness = await loadScript('store/user.js', { storage: sessionStorage,
+    api: { logout: async () => { throw new Error('网络中断') } } })
+  const store = harness.bindings.useUserStore(createPinia())
+  await assert.rejects(store.logout(), /网络中断/)
+  assert.equal(store.user.id, 7)
+  assert.notEqual(sessionStorage.getItem('sms_user'), null)
+})
+
+test('未同意的学生可直接访问求助资源，筛查入口仍引导签署同意', async () => {
+  let queries = 0
+  const api = { getConsent: async () => { queries++; return { agreed: false } } }
+  const crisis = await loadScript('layout/StudentLayout.vue', { route: { path: '/student/crisis' }, api })
+  await crisis.mount()
+  assert.deepEqual(crisis.navigations, [])
+  assert.equal(queries, 0)
+  const scale = await loadScript('layout/StudentLayout.vue', { route: { path: '/student/tasks/42/scale', params: { taskId: '42' } }, api })
+  await scale.mount()
+  assert.deepEqual(scale.navigations, ['/student/consent'])
+  assert.equal(queries, 1)
+})
+
+function questions(type) {
+  return Array.from({ length: type === 'PHQ9' ? 9 : 7 }, (_, i) => ({ index: i + 1, text: '题目', options: ['0', '1', '2', '3'] }))
+}
+
+const fixedBatch='123e4567-e89b-42d3-a456-426614174000'
+const assignedTask={ id:42, title:'教师任务', batchId:fixedBatch, closed:false, deadline:'2026-10-17 12:00:00' }
+const savedIntake={saved:true,locked:false,narrative:'',duration:'NOT_PROVIDED',impact:'NOT_PROVIDED',helpSeeking:'NOT_PROVIDED',adultConfirmed:true,shareSummary:false}
+const taskApi={getScreeningIntake:async()=>({...savedIntake}),getStudentTask:async()=>({...assignedTask}),getScreeningBatch:async()=>({records:[]}),getScaleQuestions:async(type)=>questions(type)}
+
+test('两份量表使用教师分配的固定批次，首份完成后引导另一份', async()=>{
+  const requests=[]
+  const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,submitScale:async(body)=>{
+    requests.push(body); return {sources:requests.map(r=>({scaleType:r.scaleType})),batchComplete:requests.length===2,riskLevel:'GREEN'}
+  }}})
+  await h.mount(); h.bindings.answers.value=Array(9).fill(0); await h.bindings.onSubmit()
+  assert.equal(h.bindings.type.value,'GAD7'); assert.equal(h.navigations.length,0)
+  h.bindings.answers.value=Array(7).fill(0); await h.bindings.onSubmit()
+  assert.equal(requests[0].batchId,fixedBatch); assert.equal(requests[1].batchId,fixedBatch)
+  assert.equal(h.bindings.startNewBatch,undefined); assert.deepEqual(h.navigations,['/student/report'])
+})
+
+test('危机结果立即展示报告，重新进入任务从服务器恢复同轮另一份量表', async()=>{
+  const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,
+    submitScale:async()=>({sources:[{scaleType:'PHQ9'}],batchComplete:false,safetyConcern:true})}})
+  await h.mount(); h.bindings.answers.value=[0,0,0,0,0,0,0,0,2]; await h.bindings.onSubmit()
+  assert.deepEqual(h.navigations,['/student/report'])
+  const resumed=await loadScript('views/student/Scale.vue',{api:{...taskApi,
+    getScreeningBatch:async(batch)=>{assert.equal(batch,fixedBatch);return {records:[{scaleType:'PHQ9'}]}}}})
+  await resumed.mount(); assert.equal(resumed.bindings.batchId.value,fixedBatch); assert.equal(resumed.bindings.type.value,'GAD7')
+})
+
+test('加载和提交期间不能重复提交，也不存在自行创建轮次的操作', async()=>{
+  const pending=deferred(); let submissions=0
+  const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,submitScale:async()=>{submissions++;return pending.promise}}})
+  await h.mount(); h.bindings.answers.value=Array(9).fill(0)
+  const first=h.bindings.onSubmit(); await h.bindings.onSubmit(); assert.equal(submissions,1)
+  assert.equal(h.bindings.batchId.value,fixedBatch); assert.equal(h.bindings.createBatch,undefined)
+  pending.resolve({sources:[{scaleType:'PHQ9'}],batchComplete:false,safetyConcern:true}); await first
+})
+
+test('已截止和无权访问的任务不能加载题目或提交',async()=>{
+  let questions=0,submissions=0
+  for (const fail of [false,true]) {
+    const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,
+      getStudentTask:async()=>{if(fail)throw new Error('404');return {...assignedTask,closed:true}},
+      getScaleQuestions:async()=>{questions++;return []},submitScale:async()=>{submissions++}}})
+    await h.mount(); await h.bindings.onSubmit(); assert.equal(h.bindings.canAnswer.value,false)
+  }
+  assert.equal(questions,0);assert.equal(submissions,0)
+})
+
+test('提交时服务器判定已截止，页面停止继续作答',async()=>{
+  let loads=0
+  const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,
+    getStudentTask:async()=>({...assignedTask,closed:loads++>0}),submitScale:async()=>{throw new Error('409')}}})
+  await h.mount();h.bindings.answers.value=Array(9).fill(0);await h.bindings.onSubmit()
+  assert.equal(h.bindings.task.value.closed,true);assert.equal(h.bindings.canAnswer.value,false)
+})
+
+test('教师发布防止重复请求，失败保留填写的任务信息',async()=>{
+  const pending=deferred();let calls=0
+  const h=await loadScript('views/teacher/Tasks.vue',{api:{publishScreeningTask:async()=>{calls++;return pending.promise}}})
+  const ui=h.bindings;ui.publishVisible.value=true;Object.assign(ui.form,{title:'期中筛查',classId:10,deadline:'2026-10-17 12:00:00'})
+  const first=ui.onPublish();await ui.onPublish();assert.equal(calls,1)
+  pending.reject(new Error('403'));await first
+  assert.equal(ui.publishVisible.value,true);assert.equal(ui.form.title,'期中筛查');assert.equal(ui.publishing.value,false)
+})
+
+test('任务列表旧响应不能覆盖新页，失败清空旧任务',async()=>{
+  const older=deferred(),latest=deferred()
+  const h=await loadScript('views/student/Tasks.vue',{api:{getStudentTasks:({page})=>page===1?older.promise:latest.promise}})
+  const first=h.bindings.loadTasks(1),second=h.bindings.loadTasks(2)
+  latest.resolve({records:[{id:2}],total:20,current:2});await second
+  older.resolve({records:[{id:1}],total:20,current:1});await first
+  assert.equal(h.bindings.tasks.value[0].id,2)
+  const failed=await loadScript('views/teacher/Tasks.vue',{api:{getTeacherTasks:async()=>{throw new Error('403')}}})
+  failed.bindings.tasks.value=[{id:1}];await failed.bindings.loadTasks(1)
+  assert.equal(failed.bindings.tasks.value.length,0);assert.equal(failed.bindings.loadError.value,true)
+})
+
+test('聊天加载更早记录使用ID游标并正确前置，新发送消息仍在末尾', async () => {
+  const calls = []
+  const recent = Array.from({ length: 20 }, (_, i) => ({ id: 42 + i, role: 'USER', content: '最近记录' }))
+  const older = Array.from({ length: 20 }, (_, i) => ({ id: 22 + i, role: 'USER', content: '更早记录' }))
+  const harness = await loadScript('views/student/Chat.vue', { api: {
+    getChatHistory: async (...args) => { calls.push(args); return calls.length === 1 ? recent : older },
+    sendChat: async () => '新的回复'
+  } })
+  await harness.mount()
+  harness.bindings.input.value = '新的提问'
+  await harness.bindings.onSend()
+  await harness.bindings.onLoadMore()
+  assert.deepEqual(calls[1], [2, 20, 42])
+  const messages = Array.from(harness.bindings.messages.value)
+  assert.deepEqual(messages.slice(0, 40).map((message) => message.id), Array.from({ length: 40 }, (_, i) => 22 + i))
+  assert.equal(messages[40].content, '新的提问')
+  assert.equal(messages[41].content, '新的回复')
+})
+
+test('知情同意撤回成功后更新状态，失败则保留已同意状态', async () => {
+  let shouldFail = false, withdrawals = 0
+  const harness = await loadScript('views/student/Consent.vue', { api: {
+    getConsent: async () => ({ agreed: true }),
+    withdrawConsent: async () => { withdrawals++; if (shouldFail) throw new Error('撤回失败') }
+  } })
+  await harness.mount()
+  assert.equal(harness.bindings.agreed.value, true)
+  await harness.bindings.onWithdraw()
+  assert.equal(harness.bindings.agreed.value, false)
+  harness.bindings.agreed.value = true
+  shouldFail = true
+  await harness.bindings.onWithdraw()
+  assert.equal(harness.bindings.agreed.value, true)
+  assert.equal(withdrawals, 2)
+})
+
+
+test('未保存补充信息时不加载量表，保存失败保留输入',async()=>{
+  let questionsLoaded=0
+  const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,
+    getScreeningIntake:async()=>({...savedIntake,saved:false,adultConfirmed:false}),
+    getScaleQuestions:async()=>{questionsLoaded++;return questions('PHQ9')},
+    saveScreeningIntake:async()=>{throw new Error('network')}}})
+  await h.mount();assert.equal(h.bindings.canAnswer.value,false);assert.equal(questionsLoaded,0)
+  h.bindings.intake.narrative='保留自述';h.bindings.intake.adultConfirmed=true;await h.bindings.saveIntake()
+  assert.equal(h.bindings.intake.narrative,'保留自述');assert.equal(h.bindings.intakeSaved.value,false)
+})
+
+test('补充信息更改后必须保存再作答，拒绝共享仍可完成筛查',async()=>{
+  const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,saveScreeningIntake:async(id,body)=>({...body,saved:true,locked:false})}})
+  await h.mount();assert.equal(h.bindings.canAnswer.value,true)
+  h.bindings.intake.impact='DECLINED';assert.equal(h.bindings.canAnswer.value,false)
+  await h.bindings.saveIntake();assert.equal(h.bindings.canAnswer.value,true);assert.equal(h.bindings.intake.shareSummary,false)
+})
+
+test('共享撤回失败保留授权状态，成功后才改变显示',async()=>{
+  let fail=true
+  const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,getScreeningIntake:async()=>({...savedIntake,shareSummary:true}),
+    setScreeningSharing:async()=>{if(fail)throw new Error('network')}}})
+  await h.mount();await h.bindings.toggleSharing();assert.equal(h.bindings.intake.shareSummary,true)
+  fail=false;await h.bindings.toggleSharing();assert.equal(h.bindings.intake.shareSummary,false)
+})
+
+test('未提供和不愿回答不被报告解释为没有影响或不需帮助',()=>{
+  assert.equal(screening.contextText('impact','NOT_PROVIDED'),'未提供')
+  assert.equal(screening.contextText('helpSeeking','DECLINED'),'未提供（不愿回答）')
+  assert.equal(screening.contextText('impact','NONE'),'没有明显影响')
+  assert.equal(screening.severityText('NONE'),'无或极轻')
+})
+
+
+test('共享请求期间的其他草稿不会被误标为已保存',async()=>{
+  const pending=deferred()
+  const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,setScreeningSharing:async()=>pending.promise}})
+  await h.mount();const sharing=h.bindings.toggleSharing()
+  h.bindings.intake.impact='SEVERE';pending.resolve();await sharing
+  assert.equal(h.bindings.intakeDirty.value,true);assert.equal(h.bindings.canAnswer.value,false)
+})
+
+
+test('报告详情只展示最后选择的结果，旧安全提示不能迟到覆盖',async()=>{
+  const a=deferred(),b=deferred()
+  const h=await loadScript('views/student/Report.vue',{api:{getAssessment:id=>id===1?a.promise:b.promise}})
+  const first=h.bindings.showReport(1),second=h.bindings.showReport(2)
+  b.resolve({id:2,safetyConcern:true});await second;a.resolve({id:1,safetyConcern:false});await first
+  assert.equal(h.bindings.latest.value.id,2);assert.equal(h.bindings.latest.value.safetyConcern,true)
+})

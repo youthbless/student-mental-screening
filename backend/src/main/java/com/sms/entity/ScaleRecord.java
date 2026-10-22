@@ -17,7 +17,10 @@ public class ScaleRecord {
 
     private Long userId;
 
+    private String batchId;
+
     private String scaleType;
+    private String questionnaireVersion;
 
     /** 各题得分 JSON 数组，如 [0,1,2,0,...] */
     private String answers;

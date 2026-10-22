@@ -13,6 +13,7 @@ import com.sms.vo.LoginResponse;
 import com.sms.vo.UserVO;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DuplicateKeyException;
 
 import java.time.LocalDateTime;
 
@@ -34,10 +35,11 @@ public class AuthService {
     public LoginResponse login(LoginRequest req) {
         User user = userMapper.selectOne(new LambdaQueryWrapper<User>()
                 .eq(User::getUsername, req.getUsername()));
-        if (user == null || !BCRYPT.matches(req.getPassword(), user.getPassword())) {
+        if (user == null || !Boolean.TRUE.equals(user.getEnabled())
+                || !BCRYPT.matches(req.getPassword(), user.getPassword())) {
             throw new BizException(ResultCode.LOGIN_FAILED);
         }
-        String token = jwtUtil.generateToken(user.getId(), user.getUsername(), user.getRole(), user.getRealName());
+        String token = jwtUtil.generateToken(user.getId(), user.getUsername(), user.getRole(), user.getRealName(), user.getTokenVersion());
         boolean consentAgreed = consentService.hasAgreed(user.getId());
         return new LoginResponse(token, toVO(user), consentAgreed);
     }
@@ -46,6 +48,7 @@ public class AuthService {
      * 学生注册：创建账号并自动登录，返回 JWT
      */
     public LoginResponse register(RegisterRequest req) {
+        AccountPassword.validate(req.getPassword());
         // 用户名唯一性校验
         User existingUser = userMapper.selectOne(new LambdaQueryWrapper<User>()
                 .eq(User::getUsername, req.getUsername()));
@@ -68,30 +71,27 @@ public class AuthService {
         user.setStudentNo(req.getStudentNo());
         user.setRole(Role.STUDENT.name());
         user.setCreatedAt(LocalDateTime.now());
-        userMapper.insert(user);
+        try {
+            userMapper.insert(user);
+        } catch (DuplicateKeyException ex) {
+            throw new BizException(ResultCode.BAD_REQUEST.getCode(), "用户名或学号已存在");
+        }
 
         // 签发 JWT，自动登录
-        String token = jwtUtil.generateToken(user.getId(), user.getUsername(), user.getRole(), user.getRealName());
+        String token = jwtUtil.generateToken(user.getId(), user.getUsername(), user.getRole(), user.getRealName(), user.getTokenVersion());
         boolean consentAgreed = consentService.hasAgreed(user.getId());
         return new LoginResponse(token, toVO(user), consentAgreed);
     }
 
     public UserVO me(Long userId) {
         User user = userMapper.selectById(userId);
-        if (user == null) {
+        if (user == null || !Boolean.TRUE.equals(user.getEnabled())) {
             throw new BizException(ResultCode.UNAUTHORIZED);
         }
         return toVO(user);
     }
 
     private UserVO toVO(User u) {
-        UserVO vo = new UserVO();
-        vo.setId(u.getId());
-        vo.setUsername(u.getUsername());
-        vo.setRealName(u.getRealName());
-        vo.setRole(u.getRole());
-        vo.setStudentNo(u.getStudentNo());
-        vo.setPhone(u.getPhone());
-        return vo;
+        return UserVO.from(u);
     }
 }

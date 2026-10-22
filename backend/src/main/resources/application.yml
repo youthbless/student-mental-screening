@@ -48,7 +48,7 @@ sms:
   encryption:
     key: "${ENCRYPTION_KEY}"
   cors:
-    origins: ${CORS_ORIGINS:http://localhost:5173}
+    origins: ${CORS_ORIGINS:http://localhost:*}
 
 logging:
   level:

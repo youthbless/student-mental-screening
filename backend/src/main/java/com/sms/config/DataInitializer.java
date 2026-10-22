@@ -2,9 +2,7 @@ package com.sms.config;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.sms.common.enums.Role;
-import com.sms.entity.ConfigItem;
 import com.sms.entity.User;
-import com.sms.mapper.ConfigItemMapper;
 import com.sms.mapper.UserMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
@@ -15,7 +13,7 @@ import java.security.SecureRandom;
 import java.util.Base64;
 
 /**
- * 启动初始化：预置管理员/测试学生账号、风险阈值配置项。
+ * 启动初始化：预置管理员/测试学生账号。
  * 默认账号密码优先级：环境变量 > 随机生成（启动时打印到日志）。
  */
 @Slf4j
@@ -28,20 +26,15 @@ public class DataInitializer implements CommandLineRunner {
     private static final String DEFAULT_COUNSELOR_PASSWORD = "counselor123";
 
     private final UserMapper userMapper;
-    private final ConfigItemMapper configItemMapper;
-    private final RiskThreshold riskThreshold;
 
-    public DataInitializer(UserMapper userMapper, ConfigItemMapper configItemMapper, RiskThreshold riskThreshold) {
+    public DataInitializer(UserMapper userMapper) {
         this.userMapper = userMapper;
-        this.configItemMapper = configItemMapper;
-        this.riskThreshold = riskThreshold;
     }
 
     @Override
     public void run(String... args) {
         initUsers();
-        initConfig();
-        riskThreshold.load();
+        // 新报告使用 RiskEngine 固定版本；保留旧库配置，但不自动覆盖或参与新版判断。
     }
 
     private void initUsers() {
@@ -79,26 +72,6 @@ public class DataInitializer implements CommandLineRunner {
 
         log.info("已初始化默认账号：admin（管理员）、student（学生）、counselor（咨询师）");
         log.warn("⚠️  默认账号已初始化。生产环境请通过环境变量 DEFAULT_ADMIN_PASSWORD、DEFAULT_STUDENT_PASSWORD、DEFAULT_COUNSELOR_PASSWORD 设置强密码，或首次登录后立即修改默认密码！");
-    }
-
-    private void initConfig() {
-        insertIfAbsent("phq9.yellow", "10", "PHQ-9 判黄阈值（>=）");
-        insertIfAbsent("phq9.red", "15", "PHQ-9 判红阈值（>=）");
-        insertIfAbsent("gad7.yellow", "10", "GAD-7 判黄阈值（>=）");
-        insertIfAbsent("gad7.red", "15", "GAD-7 判红阈值（>=）");
-        insertIfAbsent("crisis.q9", "2", "PHQ-9 第9题（自伤意念）危机阈值（>=）");
-    }
-
-    private void insertIfAbsent(String key, String value, String desc) {
-        Long exists = configItemMapper.selectCount(
-                new LambdaQueryWrapper<ConfigItem>().eq(ConfigItem::getConfigKey, key));
-        if (exists == null || exists == 0) {
-            ConfigItem item = new ConfigItem();
-            item.setConfigKey(key);
-            item.setConfigValue(value);
-            item.setDescription(desc);
-            configItemMapper.insert(item);
-        }
     }
 
     /**

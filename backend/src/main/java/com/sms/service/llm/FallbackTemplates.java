@@ -25,9 +25,19 @@ public final class FallbackTemplates {
             r.setSummary("本次" + name + "筛查量表得分处于中等范围，提示存在一定的情绪困扰。");
             r.setSuggestion("可以尝试与朋友倾诉、保持适度运动、规律作息，也可以预约学校心理中心做进一步了解。");
         } else {
-            r.setSummary("本次" + name + "筛查量表得分较低，整体情绪状态相对平稳。");
+            r.setSummary("本次" + name + "筛查量表总分较低；请结合本轮其他结果与实际感受理解，单份量表不能排除其他困扰。");
             r.setSuggestion("继续保持良好的生活习惯，关注自身情绪变化，必要时可随时寻求帮助。");
         }
         return r;
+    }
+
+    public static AnalysisResult crisisAnalysis(String reason) {
+        AnalysisResult result = new AnalysisResult();
+        result.setSummary("本轮作答出现需要优先关注的自伤相关信号：" + reason
+                + "。量表总分较低也不能忽略这一信号，需由专业人员进一步评估。");
+        result.setSuggestion("请尽快联系学校心理中心、辅导员或信任的人，让他们陪伴并提供支持。"
+                + "若担心自己或他人即将受到伤害，请立即拨打 110 或 120，或前往就近急诊。"
+                + "本提示用于辅助求助，不构成医学诊断。");
+        return result;
     }
 }

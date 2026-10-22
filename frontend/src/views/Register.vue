@@ -96,7 +96,7 @@ async function onSubmit() {
       ElMessage.success('注册成功')
       // 注册后自动登录，学生需先签署知情同意书
       if (resp?.consentAgreed) {
-        router.push('/student/scale')
+        router.push('/student/tasks')
       } else {
         router.push('/student/consent')
       }

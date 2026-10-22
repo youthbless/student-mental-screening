@@ -10,6 +10,8 @@ import java.util.List;
  * 量表题目目录（PHQ-9 / GAD-7）。作为前后端单一数据源，前端通过接口获取。
  */
 public final class ScaleCatalog {
+    /** 仅标识当前题目文本的演示版本；不表示已完成中文量表专业审核。 */
+    public static final String VERSION="questionnaire-demo-20261016-v1";
 
     private ScaleCatalog() {
     }

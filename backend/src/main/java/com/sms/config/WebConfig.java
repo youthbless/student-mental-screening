@@ -25,7 +25,7 @@ public class WebConfig implements WebMvcConfigurer {
     private final String[] corsOrigins;
 
     public WebConfig(AuthInterceptor authInterceptor,
-                     @Value("${sms.cors.origins:http://localhost:5173}") String corsOrigins) {
+                     @Value("${sms.cors.origins:http://localhost:*}") String corsOrigins) {
         this.authInterceptor = authInterceptor;
         // 支持逗号分隔的多个来源，防止 NPE
         this.corsOrigins = (corsOrigins != null && !corsOrigins.isEmpty())

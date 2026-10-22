@@ -11,6 +11,8 @@ import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -25,17 +27,21 @@ public class ChatService {
 
     private final ChatMessageMapper chatMessageMapper;
     private final LlmService llmService;
+    private final ConsentService consentService;
     private final SecretKey encryptionKey;
 
     public ChatService(ChatMessageMapper chatMessageMapper,
                        LlmService llmService,
+                       ConsentService consentService,
                        @Value("${sms.encryption.key}") String encryptionKeyStr) {
         this.chatMessageMapper = chatMessageMapper;
         this.llmService = llmService;
+        this.consentService = consentService;
         this.encryptionKey = EncryptionUtil.deriveKey(encryptionKeyStr);
     }
 
     public String send(Long userId, String content) {
+        consentService.requireAgreed(userId);
         // 保存用户消息（加密存储）
         ChatMessage userMsg = new ChatMessage();
         userMsg.setUserId(userId);
@@ -47,8 +53,12 @@ public class ChatService {
         // 查询对话历史（仅加载 LLM 所需的最近 N 条，减少不必要的 I/O 和解密开销）
         List<ChatMessage> dbHistory = chatMessageMapper.selectList(new LambdaQueryWrapper<ChatMessage>()
                 .eq(ChatMessage::getUserId, userId)
-                .orderByAsc(ChatMessage::getId)
+                .lt(ChatMessage::getId, userMsg.getId())
+                .orderByDesc(ChatMessage::getId)
                 .last("LIMIT " + MAX_HISTORY_FOR_LLM));
+        // 先取最近记录，再恢复时间顺序；不能先升序再 LIMIT。
+        dbHistory = new ArrayList<>(dbHistory);
+        Collections.reverse(dbHistory);
         // 去掉刚插入的当前用户消息（通过 ID 精确排除）
         Long currentMsgId = userMsg.getId();
         List<LlmService.ChatMessage> history = dbHistory.stream()
@@ -73,18 +83,26 @@ public class ChatService {
      * 分页查询聊天记录（新接口）
      */
     public List<ChatMessage> history(Long userId, int page, int size) {
-        int offset = (page - 1) * size;
-        List<ChatMessage> list = chatMessageMapper.selectList(new LambdaQueryWrapper<ChatMessage>()
+        return history(userId, page, size, null);
+    }
+
+    public List<ChatMessage> history(Long userId, int page, int size, Long beforeId) {
+        consentService.requireAgreed(userId);
+        long offset = (long) (Math.max(1, page) - 1) * size;
+        LambdaQueryWrapper<ChatMessage> query = new LambdaQueryWrapper<ChatMessage>()
                 .eq(ChatMessage::getUserId, userId)
-                .orderByAsc(ChatMessage::getId)
-                .last("LIMIT " + size + " OFFSET " + offset));
+                .lt(beforeId != null, ChatMessage::getId, beforeId)
+                .orderByDesc(ChatMessage::getId)
+                .last("LIMIT " + size + (beforeId == null ? " OFFSET " + offset : ""));
+        List<ChatMessage> list = new ArrayList<>(chatMessageMapper.selectList(query));
+        Collections.reverse(list);
         // 解密后返回
         list.forEach(m -> m.setContent(decryptContent(m.getContent())));
         return list;
     }
 
     /**
-     * 查询全部聊天记录（兼容旧接口，供 LLM 上下文使用）
+     * 查询最近最多 100 条记录（兼容旧接口）
      */
     public List<ChatMessage> history(Long userId) {
         return history(userId, 1, MAX_HISTORY_LIMIT);

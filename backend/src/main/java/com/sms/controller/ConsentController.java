@@ -4,6 +4,7 @@ import com.sms.common.BizException;
 import com.sms.common.Result;
 import com.sms.common.ResultCode;
 import com.sms.security.UserContext;
+import com.sms.security.RequireRole;
 import com.sms.service.ConsentService;
 import com.sms.vo.ConsentVO;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/consent")
+@RequireRole({"STUDENT"})
 public class ConsentController {
 
     private final ConsentService consentService;

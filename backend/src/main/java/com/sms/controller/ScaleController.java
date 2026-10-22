@@ -4,8 +4,10 @@ import com.sms.common.Result;
 import com.sms.dto.Question;
 import com.sms.dto.ScaleSubmitRequest;
 import com.sms.security.UserContext;
+import com.sms.security.RequireRole;
 import com.sms.service.ScaleService;
 import com.sms.vo.AssessmentVO;
+import com.sms.vo.ScreeningBatchVO;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -18,6 +20,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/scale")
+@RequireRole({"STUDENT"})
 public class ScaleController {
 
     private final ScaleService scaleService;
@@ -34,5 +37,10 @@ public class ScaleController {
     @PostMapping("/submit")
     public Result<AssessmentVO> submit(@Valid @RequestBody ScaleSubmitRequest req) {
         return Result.success(scaleService.submit(UserContext.getUserId(), req));
+    }
+
+    @GetMapping("/batch/{batchId}")
+    public Result<ScreeningBatchVO> batch(@PathVariable String batchId) {
+        return Result.success(scaleService.batch(UserContext.getUserId(), batchId));
     }
 }

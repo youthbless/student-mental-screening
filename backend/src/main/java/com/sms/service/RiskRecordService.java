@@ -1,111 +1,111 @@
 package com.sms.service;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.sms.common.BizException;
-import com.sms.common.DesensitizeUtil;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.sms.mapper.projection.RiskEvidenceRow;
+import com.sms.dto.ReviewRequest;
 import com.sms.common.ResultCode;
+import com.sms.entity.AuditLog;
 import com.sms.entity.RiskRecord;
-import com.sms.entity.User;
-import com.sms.mapper.RiskRecordMapper;
-import com.sms.mapper.UserMapper;
-import com.sms.security.UserContext;
+import com.sms.mapper.*;
 import com.sms.vo.RiskRecordVO;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
-
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.Objects;
 
 @Service
 public class RiskRecordService {
+    private final RiskRecordMapper risks;
+    private final UserMapper users;
+    private final SchoolClassMapper classes;
+    private final ClassStudentMapper students;
+    private final AuditLogMapper logs;
+    private final TeacherDataScope scope;
 
-    private final RiskRecordMapper riskRecordMapper;
-    private final UserMapper userMapper;
-
-    public RiskRecordService(RiskRecordMapper riskRecordMapper, UserMapper userMapper) {
-        this.riskRecordMapper = riskRecordMapper;
-        this.userMapper = userMapper;
+    public RiskRecordService(RiskRecordMapper risks, UserMapper users, SchoolClassMapper classes,
+            ClassStudentMapper students, AuditLogMapper logs, TeacherDataScope scope) {
+        this.risks = risks; this.users = users; this.classes = classes;
+        this.students = students; this.logs = logs; this.scope = scope;
     }
 
+    @Transactional(readOnly=true)
     public List<RiskRecordVO> list(String status) {
-        LambdaQueryWrapper<RiskRecord> qw = new LambdaQueryWrapper<RiskRecord>()
-                .orderByDesc(RiskRecord::getCreatedAt);
-        if (StringUtils.hasText(status)) {
-            qw.eq(RiskRecord::getStatus, status);
-        }
-        List<RiskRecord> list = riskRecordMapper.selectList(qw);
-
-        // 批量查询用户，避免 N+1
-        Set<Long> userIds = list.stream()
-                .map(RiskRecord::getUserId)
-                .collect(Collectors.toSet());
-        Set<Long> reviewerIds = list.stream()
-                .map(RiskRecord::getReviewerId)
-                .filter(id -> id != null)
-                .collect(Collectors.toSet());
-        userIds.addAll(reviewerIds);
-
-        Map<Long, User> userMap = batchGetUsers(userIds);
-
-        List<RiskRecordVO> result = new ArrayList<>(list.size());
-        for (RiskRecord r : list) {
-            result.add(toVO(r, userMap));
-        }
-        return result;
+        Long teacherId = scope.teacherId();
+        return risks.selectTeacherList(teacherId,filterStatus(status)).stream().map(TeacherAlertViewFactory::create).toList();
     }
 
-    public void review(Long id, String remark) {
-        RiskRecord r = riskRecordMapper.selectById(id);
-        if (r == null) {
+    private String filterStatus(String status) {
+        String filter = StringUtils.hasText(status) ? status.trim() : null;
+        if (filter != null && !List.of("PENDING", "REVIEWED").contains(filter)) {
+            throw new BizException(400, "审核状态不正确");
+        }
+        return filter;
+    }
+
+    @Transactional(readOnly=true)
+    public Page<RiskRecordVO> page(int page,int size,String status,Long taskId,String keyword) {
+        Long teacherId=scope.teacherId(); String filter=filterStatus(status);
+        if (page<1 || size<1 || size>50) throw new BizException(400,"页码须大于 0，每页 1–50 条");
+        if (taskId!=null && taskId<1) throw new BizException(400,"任务 ID 不正确");
+        if (keyword!=null && keyword.length()>80) throw new BizException(400,"搜索词最多 80 个字符");
+        String term=StringUtils.hasText(keyword)?"%"+keyword.trim().replace("\\","\\\\")
+                .replace("%","\\%").replace("_","\\_")+"%":null;
+        Page<RiskEvidenceRow> query=new Page<>(page,size);query.setOptimizeCountSql(false);
+        var result=risks.selectTeacherPage(query,teacherId,filter,taskId,term);
+        var visible=new Page<RiskRecordVO>(result.getCurrent(),result.getSize(),result.getTotal());
+        visible.setRecords(result.getRecords().stream().map(TeacherAlertViewFactory::create).toList());
+        return visible;
+    }
+
+    @Transactional(readOnly=true)
+    public RiskRecordVO evidence(Long id) {
+        Long teacherId=scope.teacherId();
+        if (id==null || id<1) throw new BizException(400,"预警 ID 不正确");
+        var row=risks.selectTeacherEvidence(teacherId,id);
+        if (row==null) throw new BizException(ResultCode.NOT_FOUND);
+        return TeacherAlertViewFactory.create(row);
+    }
+
+    @Transactional
+    public void review(Long id, ReviewRequest request) {
+        Long teacherId = scope.teacherId();
+        if (id == null || id < 1) throw new BizException(400, "预警 ID 不正确");
+        if (request == null || request.getExpectedVersion() == null || request.getExpectedVersion() < 0)
+            throw new BizException(400, "请重新打开复核窗口读取当前依据");
+        String suggestion=request.getReviewSuggestion(), remark=request.getReviewRemark();
+        if (suggestion==null || !List.of("NEEDS_VERIFICATION","CAMPUS_ASSESSMENT","MEDICAL_ASSESSMENT","SUPPORT_PROVIDED").contains(suggestion))
+            throw new BizException(400, "请选择有效的处理建议");
+        if (!StringUtils.hasText(remark) || remark.length()>500)
+            throw new BizException(400, "核实说明必填，最多 500 个字符");
+        RiskRecord risk = risks.selectOne(scope.students(new QueryWrapper<RiskRecord>()
+                .select("id", "user_id")
+                .eq("risk_record.id", id), "risk_record.user_id", teacherId));
+        if (risk == null) throw new BizException(ResultCode.NOT_FOUND);
+
+        // 与 A02 同样先锁目标学生再锁班级；移班、改派必须在审核写入前或后完整发生。
+        var student = users.selectForUpdate(risk.getUserId());
+        var membership = students.selectForUpdate(risk.getUserId());
+        if (student == null || !"STUDENT".equals(student.getRole()) || membership == null) {
             throw new BizException(ResultCode.NOT_FOUND);
         }
-        r.setStatus("REVIEWED");
-        r.setReviewerId(UserContext.getUserId());
-        r.setReviewRemark(remark);
-        r.setReviewedAt(LocalDateTime.now());
-        riskRecordMapper.updateById(r);
-    }
-
-    /**
-     * 批量查询用户，返回 userId -> User 的 Map
-     */
-    private Map<Long, User> batchGetUsers(Set<Long> userIds) {
-        if (userIds.isEmpty()) {
-            return Collections.emptyMap();
+        var group = classes.selectForUpdate(membership.getClassId());
+        if (group == null || !Objects.equals(group.getTeacherId(), teacherId)) {
+            throw new BizException(ResultCode.NOT_FOUND);
         }
-        List<User> users = userMapper.selectBatchIds(userIds);
-        Map<Long, User> map = new HashMap<>(users.size());
-        for (User u : users) {
-            map.put(u.getId(), u);
+        LocalDateTime now = LocalDateTime.now();
+        String status="NEEDS_VERIFICATION".equals(suggestion)?"PENDING":"REVIEWED";
+        if (risks.reviewForTeacher(id, teacherId, request.getExpectedVersion(),status,suggestion,remark.trim(),now) != 1) {
+            throw new BizException(409, "预警依据或处理记录已变化，请重新查看当前依据后再提交");
         }
-        return map;
-    }
-
-    private RiskRecordVO toVO(RiskRecord r, Map<Long, User> userMap) {
-        RiskRecordVO vo = new RiskRecordVO();
-        vo.setId(r.getId());
-        vo.setUserId(r.getUserId());
-        User student = userMap.get(r.getUserId());
-        if (student != null) {
-            vo.setRealName(DesensitizeUtil.maskName(student.getRealName()));
-            vo.setStudentNo(student.getStudentNo());
-        }
-        vo.setLevel(r.getLevel());
-        vo.setReason(r.getReason());
-        vo.setStatus(r.getStatus());
-        vo.setReviewRemark(r.getReviewRemark());
-        vo.setCreatedAt(r.getCreatedAt());
-        vo.setReviewedAt(r.getReviewedAt());
-        if (r.getReviewerId() != null) {
-            User reviewer = userMap.get(r.getReviewerId());
-            vo.setReviewerName(reviewer == null ? null : DesensitizeUtil.maskName(reviewer.getRealName()));
-        }
-        return vo;
+        AuditLog log = new AuditLog();
+        log.setUserId(teacherId); log.setAction("PENDING".equals(status)?"保存待核实记录":"风险审核");
+        log.setDetail("预警ID=" + id + "；学生ID=" + risk.getUserId() + "；班级ID=" + group.getId()
+                + "；版本=" + (request.getExpectedVersion()+1));
+        log.setCreatedAt(now);
+        logs.insert(log);
     }
 }

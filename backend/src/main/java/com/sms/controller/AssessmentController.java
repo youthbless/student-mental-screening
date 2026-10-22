@@ -3,6 +3,7 @@ package com.sms.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sms.common.Result;
 import com.sms.security.UserContext;
+import com.sms.security.RequireRole;
 import com.sms.service.AssessmentService;
 import com.sms.vo.AssessmentVO;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/assessment")
+@RequireRole({"STUDENT"})
 public class AssessmentController {
 
     private final AssessmentService assessmentService;

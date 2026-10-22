@@ -19,4 +19,10 @@ public class CurrentUser {
     private String role;
 
     private String realName;
+
+    private Long tokenVersion;
+
+    public CurrentUser(Long userId, String username, String role, String realName) {
+        this(userId, username, role, realName, null);
+    }
 }

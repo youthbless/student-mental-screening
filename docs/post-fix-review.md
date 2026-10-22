@@ -4,7 +4,22 @@
 > **审查日期：** 2026-09-28
 > **审查范围：** 全量源代码（后端 52 个 Java 文件 + 前端 14 个 Vue/JS 文件 + 测试 2 个文件）
 
+> **历史记录说明（2026-10-15）：** 下文保留原审查及补充记录，文件数量、问题清单和“12/13”仅对应当时选定的范围，不代表当前项目的总完成度，也不代表附件目标设计已经完成。
+
+## 后续实施状态（2026-10-22）
+
+[初筛与版本化报告](screening-report.md)已实施（S03/S04，补充 S01），43 项独立数据库／接口验收通过。默认不共享、补充信息可不愿回答、独立安全关注及复核、旧报告不重算已验证；[T03 摘要](teacher-results.md)已于 2026-10-18 实施，[T04 预警依据](teacher-alerts.md)已随后实施并完成 42 项隔离验收与浏览器核对，[T05 复核建议](teacher-review.md)已于 2026-10-22 实施并通过 39 项隔离检查与浏览器核对；随后 [T06 任务统计](task-statistics.md)完成 35 项隔离检查及浏览器核对。
+
+- [A01 账号管理](account-management.md)已实现；[A02 班级与师生关系](class-management.md)已完成修正和隔离验收，相关决策见 ADR-009/010。
+- [T01 教师名单与数据授权](teacher-access.md)已补充按当前负责关系过滤、审核重新授权和管理员入口收敛，相关决策见 ADR-011。
+- [S02/T02 教师筛查任务](screening-tasks.md)已实施教师发布、名单快照和固定个人轮次，取消自主筛查并强制服务端截止，相关决策见 ADR-012；另有 34 项隔离验收。
+- 最近一次全量回归：后端 156 项、前端 60 项测试通过，前后端构建成功；本模块隔离及浏览器证据见上述模块文档，A02 的历史验收保持原记录。
+- 学生初筛分类与独立安全标记已由本轮补充，T05 完整复核流程已实施；T06 按任务统计也已实施；知识查询等仍需后续逐模块实施。旧审查中的“已修复”不能用于证明这些新目标已完成。
+- 当前进度、迁移顺序和模块文档入口统一见 [README](../README.md)。现有业务数据库未执行本轮迁移。
+
 ---
+
+2026-10-18 的 T03 另完成 36 项隔离接口／数据库检查及浏览器核对，不新增迁移，现有业务库未升级；T03 证据见 [教师结果](teacher-results.md#验证)，T04 证据见 [教师预警](teacher-alerts.md#验证)，T05 证据见 [复核建议](teacher-review.md#验证)，最新 T06 证据见 [任务统计](task-statistics.md#数据库与验证)。
 
 ## 一、修复前后对比
 
@@ -21,12 +36,12 @@
 | W7 | 角色模型过于简单 | 🟡 中 | ✅ 已修复 |
 | W8 | 无分页与数据量限制 | 🟡 中 | ✅ 已修复 |
 | W9 | 审计日志未写入 | 🟡 中 | ✅ 已修复 |
-| W10 | 技术栈已 EOL | 🟡 中 | ⏳ 待评估 |
+| W10 | 技术栈已 EOL | 🟡 中 | ✅ 已升级至 Spring Boot 3.2 + Java 17 |
 | W11 | 无 CORS 配置 | 🟢 低 | ✅ 已确认有 |
 | W12 | 聊天无输入校验与限流 | 🟢 低 | ✅ 已修复 |
 | W13 | 知情同意缺少撤回机制 | 🟢 低 | ✅ 已修复 |
 
-**修复率：** 11/13 = 85%（剩余 W4 通知、W10 技术栈升级）
+**修复率：** 12/13 = 92%（剩余 W4 通知待实现）
 
 ---
 
@@ -74,8 +89,8 @@ List<LlmService.ChatMessage> history = dbHistory.stream()
 **实现：** `EncryptionUtil.java` — AES-256-GCM 对称加密
 
 ```
-密文格式: Base64( IV[12] + ciphertext + authTag[16] )
-密钥派生: SHA-256(JWT_SECRET)
+密文格式: v1:Base64( IV[12] + ciphertext + authTag[16] )
+密钥派生: SHA-256(ENCRYPTION_KEY)，使用独立的 ENCRYPTION_KEY 环境变量，与 JWT_SECRET 分离
 ```
 
 **加密点：**
@@ -182,13 +197,19 @@ if (existingPending != null) {
 |------|------|------|
 | `common/security/EncryptionUtil.java` | AES-256-GCM 加密 | 3.3 KB |
 | `security/RateLimiter.java` | 令牌桶限流器 | 1.4 KB |
-| `common/annotation/AuditLog.java` | 审计注解 | 0.4 KB |
+| `common/annotation/AuditLogAnnotation.java` | 审计注解 | 0.4 KB |
 | `common/aspect/AuditLogAspect.java` | 审计 AOP 切面 | 2.9 KB |
 | `config/StartupConfigValidator.java` | 启动安全校验 | 3.4 KB |
 | `config/MybatisPlusConfig.java` | 分页拦截器配置 | 0.7 KB |
 | `.env.example` | 环境变量模板 | 1.0 KB |
 | `test/.../ChatServiceTest.java` | 聊天服务测试 | 6.2 KB |
 | `test/.../RiskEngineTest.java` | 风险引擎测试 | 4.6 KB |
+| `test/.../ChatHistoryTest.java` | 聊天历史测试 | 3.1 KB |
+| `test/.../AssessmentServiceTest.java` | 评估服务测试 | 2.0 KB |
+| `test/.../ScaleServiceTest.java` | 量表服务测试 | 5.5 KB |
+| `service/AssessmentViewFactory.java` | 评估视图工厂 | 0.9 KB |
+| `vo/ScaleResultVO.java` | 量表结果视图 | 0.3 KB |
+| `vo/ScreeningBatchVO.java` | 筛查批次视图 | 0.3 KB |
 
 ---
 
@@ -229,17 +250,9 @@ if (existingPending != null) {
 2. 邮件通知 — 集成 Spring Mail + SMTP 配置
 3. 短信通知 — 集成阿里云/腾讯云 SMS（危机升级场景）
 
-### 5.2 W10: 技术栈 EOL（待评估）
+### 5.2 W10: 技术栈 EOL（✅ 已完成）
 
-**当前状态：** Spring Boot 2.7 + Java 8 已停止维护
-
-**升级路径：**
-- Spring Boot 2.7 → 3.2+（需 Java 17+）
-- Java 8 → Java 17（LTS）
-- javax → jakarta 命名空间迁移
-- MyBatis-Plus 兼容性验证
-
-**建议：** 作为独立项目评估，需充分回归测试
+**当前状态：** 已升级至 Spring Boot 3.2 + Java 17（LTS），javax → jakarta 命名空间迁移已完成。
 
 ---
 
@@ -299,9 +312,9 @@ if (existingPending != null) {
 3. 邮件通知集成
 
 ### 长期（3-6 月）
-1. Spring Boot 3.x + Java 17 升级
-2. Spring Security 替代手写拦截器
-3. 数据保留策略与自动清理
+1. Spring Security 替代手写拦截器
+2. 数据保留策略与自动清理
+3. 多因素认证（MFA）
 
 ---
 

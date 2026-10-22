@@ -1,11 +1,12 @@
 package com.sms.controller;
 
 import com.sms.common.Result;
-import com.sms.common.annotation.AuditLogAnnotation;
 import com.sms.dto.ReviewRequest;
 import com.sms.security.RequireRole;
 import com.sms.service.RiskRecordService;
 import com.sms.vo.RiskRecordVO;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -18,7 +19,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/risk")
-@RequireRole({"ADMIN", "COUNSELOR"})
+@RequireRole({"COUNSELOR"})
 public class RiskRecordController {
 
     private final RiskRecordService riskRecordService;
@@ -31,12 +32,20 @@ public class RiskRecordController {
     public Result<List<RiskRecordVO>> list(@RequestParam(required = false) String status) {
         return Result.success(riskRecordService.list(status));
     }
+    @GetMapping("/page")
+    public Result<Page<RiskRecordVO>> page(@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="10") int size,
+            @RequestParam(required=false) String status,@RequestParam(required=false) Long taskId,
+            @RequestParam(required=false) String keyword) {
+        return Result.success(riskRecordService.page(page,size,status,taskId,keyword));
+    }
+    @GetMapping("/{id}/evidence")
+    public Result<RiskRecordVO> evidence(@PathVariable Long id) {
+        return Result.success(riskRecordService.evidence(id));
+    }
 
-    @AuditLogAnnotation(action = "风险审核")
     @PostMapping("/{id}/review")
-    public Result<Void> review(@PathVariable Long id, @RequestBody(required = false) ReviewRequest req) {
-        String remark = req == null ? null : req.getReviewRemark();
-        riskRecordService.review(id, remark);
+    public Result<Void> review(@PathVariable Long id, @Valid @RequestBody ReviewRequest req) {
+        riskRecordService.review(id, req);
         return Result.success();
     }
 }

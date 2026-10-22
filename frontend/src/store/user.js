@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { login as loginApi, register as registerApi } from '@/api'
+import { login as loginApi, register as registerApi, logout as logoutApi } from '@/api'
 import { clearAuthCache } from '@/router'
 
 /**
@@ -45,22 +45,29 @@ export const useUserStore = defineStore('user', {
     isLoggedIn: (s) => !!s.user
   },
   actions: {
+    clearSession() {
+      this.user = null
+      sessionStorage.removeItem('sms_user')
+      clearAuthCache()
+    },
     async login(payload) {
       const data = await loginApi(payload)
+      clearAuthCache()
       this.user = data.user
       safeWriteUser(data.user)
       return data
     },
     async register(payload) {
       const data = await registerApi(payload)
+      clearAuthCache()
       this.user = data.user
       safeWriteUser(data.user)
       return data
     },
-    logout() {
-      this.user = null
-      sessionStorage.removeItem('sms_user')
-      clearAuthCache()
+    async logout() {
+      // Cookie 只有服务端可以清除；失败时保留登录状态，避免显示已经退出的假象。
+      await logoutApi()
+      this.clearSession()
     }
   }
 })

@@ -33,6 +33,9 @@ class ChatServiceTest {
     @Mock
     private LlmService llmService;
 
+    @Mock
+    private ConsentService consentService;
+
     @Captor
     private ArgumentCaptor<List<LlmService.ChatMessage>> historyCaptor;
 
@@ -40,8 +43,8 @@ class ChatServiceTest {
 
     @BeforeEach
     void setUp() {
-        chatService = new ChatService(chatMessageMapper, llmService, "test-secret-key-that-is-at-least-32-bytes-long-for-testing");
-        when(llmService.empathyReply(anyLong(), anyString(), anyList()))
+        chatService = new ChatService(chatMessageMapper, llmService, consentService, "test-secret-key-that-is-at-least-32-bytes-long-for-testing");
+        lenient().when(llmService.empathyReply(anyLong(), anyString(), anyList()))
                 .thenReturn("mock reply");
     }
 

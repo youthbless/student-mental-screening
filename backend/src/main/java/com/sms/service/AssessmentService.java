@@ -32,6 +32,9 @@ public class AssessmentService {
      * @param size   每页条数
      */
     public Page<AssessmentVO> list(Long userId, int page, int size) {
+        if (page < 1 || size < 1 || size > 50) {
+            throw new BizException(ResultCode.BAD_REQUEST.getCode(), "页码须大于等于 1，每页条数须在 1-50 之间");
+        }
         Page<Assessment> p = new Page<>(page, size);
         assessmentMapper.selectPage(p, new LambdaQueryWrapper<Assessment>()
                 .eq(Assessment::getUserId, userId)
@@ -66,15 +69,8 @@ public class AssessmentService {
 
     private AssessmentVO toVO(Assessment a) {
         ScaleRecord r = a.getScaleRecordId() == null ? null : scaleRecordMapper.selectById(a.getScaleRecordId());
-        AssessmentVO vo = new AssessmentVO();
-        vo.setId(a.getId());
-        vo.setScaleType(r == null ? null : r.getScaleType());
-        vo.setTotalScore(r == null ? null : r.getTotalScore());
-        vo.setSeverity(r == null ? null : r.getSeverity());
-        vo.setAiSummary(a.getAiSummary());
-        vo.setAiSuggestion(a.getAiSuggestion());
-        vo.setRiskLevel(a.getRiskLevel());
-        vo.setCreatedAt(a.getCreatedAt());
-        return vo;
+        ScaleRecord other = a.getOtherScaleRecordId() == null ? null
+                : scaleRecordMapper.selectById(a.getOtherScaleRecordId());
+        return AssessmentViewFactory.create(a, r, other);
     }
 }

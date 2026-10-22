@@ -20,13 +20,13 @@
         </div>
       </div>
       <div class="input-bar">
-        <el-button :disabled="sending || !messages.length" @click="onClear">清空记录</el-button>
+        <el-button :disabled="sending || loadingHistory || loadingMore || !messages.length" @click="onClear">清空记录</el-button>
         <el-input
           v-model="input"
           placeholder="和我说说你的感受吧…"
           @keyup.enter="onSend"
         />
-        <el-button type="primary" :loading="sending" @click="onSend">发送</el-button>
+        <el-button type="primary" :loading="sending" :disabled="loadingHistory" @click="onSend">发送</el-button>
       </div>
       <p class="disclaimer">* 本对话由 AI 提供共情陪伴，不构成诊断或治疗建议；如遇危机请前往「危机资源」页获取帮助。</p>
     </el-card>
@@ -44,7 +44,7 @@ const messages = ref([])
 
 // 为每条消息添加唯一 ID，避免用数组索引作为 key
 function withUniqueId(msg) {
-  return { ...msg, _id: `${msg.role}-${Date.now()}-${++msgIdCounter}` }
+  return { ...msg, _id: msg.id ? `server-${msg.id}` : `${msg.role}-${Date.now()}-${++msgIdCounter}` }
 }
 const input = ref('')
 const sending = ref(false)
@@ -52,6 +52,8 @@ const msgBox = ref(null)
 const currentPage = ref(1)
 const hasMore = ref(false)
 const loadingMore = ref(false)
+const loadingHistory = ref(true)
+const oldestHistoryId = ref(null)
 
 function scrollBottom() {
   nextTick(() => {
@@ -61,17 +63,9 @@ function scrollBottom() {
   })
 }
 
-function scrollToTop() {
-  nextTick(() => {
-    if (msgBox.value) {
-      msgBox.value.scrollTop = 0
-    }
-  })
-}
-
 async function onSend() {
   const content = input.value.trim()
-  if (!content || sending.value) return
+  if (!content || sending.value || loadingHistory.value) return
   messages.value.push(withUniqueId({ role: 'USER', content }))
   input.value = ''
   sending.value = true
@@ -88,17 +82,22 @@ async function onSend() {
 }
 
 async function onLoadMore() {
+  if (loadingMore.value || !oldestHistoryId.value) return
   loadingMore.value = true
   try {
     const nextPage = currentPage.value + 1
-    const olderMessages = await getChatHistory(nextPage, PAGE_SIZE)
+    const olderMessages = await getChatHistory(nextPage, PAGE_SIZE, oldestHistoryId.value)
     if (olderMessages.length > 0) {
+      const previousHeight = msgBox.value?.scrollHeight || 0
+      const previousTop = msgBox.value?.scrollTop || 0
       const olderWithId = olderMessages.map(withUniqueId)
       messages.value = [...olderWithId, ...messages.value]
+      oldestHistoryId.value = olderMessages[0].id
       currentPage.value = nextPage
+      await nextTick()
+      if (msgBox.value) msgBox.value.scrollTop = previousTop + msgBox.value.scrollHeight - previousHeight
     }
     hasMore.value = olderMessages.length >= PAGE_SIZE
-    scrollToTop()
   } catch (e) {
     // 拦截器已提示
   } finally {
@@ -117,6 +116,7 @@ async function onClear() {
     messages.value = []
     currentPage.value = 1
     hasMore.value = false
+    oldestHistoryId.value = null
   } catch (e) {
     // 取消或拦截器已提示
   }
@@ -126,11 +126,14 @@ onMounted(async () => {
   try {
     const list = await getChatHistory(1, PAGE_SIZE)
     messages.value = list.map(withUniqueId)
+    oldestHistoryId.value = list.length ? list[0].id : null
     hasMore.value = list.length >= PAGE_SIZE
     currentPage.value = 1
     scrollBottom()
   } catch (e) {
     // 拦截器已提示
+  } finally {
+    loadingHistory.value = false
   }
 })
 </script>

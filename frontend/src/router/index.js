@@ -8,10 +8,12 @@ const routes = [
     path: '/student',
     component: () => import('@/layout/StudentLayout.vue'),
     meta: { roles: ['STUDENT'] },
-    redirect: '/student/scale',
+    redirect: '/student/tasks',
     children: [
       { path: 'consent', name: 'consent', component: () => import('@/views/student/Consent.vue') },
-      { path: 'scale', name: 'scale', component: () => import('@/views/student/Scale.vue') },
+      { path: 'scale', redirect: '/student/tasks' },
+      { path: 'tasks', name: 'student-tasks', component: () => import('@/views/student/Tasks.vue') },
+      { path: 'tasks/:taskId/scale', name: 'scale', component: () => import('@/views/student/Scale.vue') },
       { path: 'report', name: 'report', component: () => import('@/views/student/Report.vue') },
       { path: 'chat', name: 'chat', component: () => import('@/views/student/Chat.vue') },
       { path: 'crisis', name: 'crisis', component: () => import('@/views/student/Crisis.vue') }
@@ -20,13 +22,29 @@ const routes = [
   {
     path: '/admin',
     component: () => import('@/layout/AdminLayout.vue'),
-    meta: { roles: ['ADMIN', 'COUNSELOR'] },
-    redirect: '/admin/dashboard',
+    meta: { roles: ['ADMIN'] },
+    redirect: '/admin/users',
     children: [
-      { path: 'dashboard', name: 'dashboard', component: () => import('@/views/admin/Dashboard.vue') },
-      { path: 'risks', name: 'risks', component: () => import('@/views/admin/RiskList.vue') }
+      { path: 'users', name: 'admin-users', meta: { roles: ['ADMIN'] }, component: () => import('@/views/admin/Users.vue') },
+      { path: 'classes', name: 'admin-classes', meta: { roles: ['ADMIN'] }, component: () => import('@/views/admin/Classes.vue') },
+      { path: 'knowledge', name: 'admin-knowledge', meta: { roles: ['ADMIN'] }, component: () => import('@/views/admin/Knowledge.vue') }
     ]
   },
+  {
+    path: '/teacher',
+    component: () => import('@/layout/AdminLayout.vue'),
+    meta: { roles: ['COUNSELOR'] },
+    redirect: '/teacher/classes',
+    children: [
+      { path: 'classes', name: 'teacher-classes', component: () => import('@/views/teacher/Classes.vue') },
+      { path: 'tasks', name: 'teacher-tasks', component: () => import('@/views/teacher/Tasks.vue') },
+      { path: 'dashboard', name: 'teacher-dashboard', component: () => import('@/views/admin/Dashboard.vue') },
+      { path: 'statistics', name: 'teacher-statistics', component: () => import('@/views/teacher/TaskStatistics.vue') },
+      { path: 'risks', name: 'teacher-risks', component: () => import('@/views/admin/RiskList.vue') }
+    ]
+  },
+  { path: '/admin/dashboard', redirect: '/teacher/dashboard' },
+  { path: '/admin/risks', redirect: '/teacher/risks' },
   { path: '/', redirect: '/login' },
   { path: '/:pathMatch(.*)*', redirect: '/login' }
 ]
@@ -58,14 +76,13 @@ router.beforeEach(async (to) => {
 
     // 角色校验
     if (to.meta.roles && !to.meta.roles.includes(user.role)) {
-      if (user.role === 'ADMIN' || user.role === 'COUNSELOR') {
-        return '/admin/dashboard'
-      }
-      return '/student/scale'
+      if (user.role === 'ADMIN') return '/admin/users'
+      if (user.role === 'COUNSELOR') return '/teacher/classes'
+      return '/student/tasks'
     }
 
-    // 学生未签知情同意书时，只允许访问 consent 页面
-    if (user.role === 'STUDENT' && to.path !== '/student/consent') {
+    // 未签知情同意时仍允许管理同意和查看求助资源。
+    if (user.role === 'STUDENT' && !['/student/consent', '/student/crisis'].includes(to.path)) {
       const consent = await getConsent()
       if (!consent.agreed) {
         return '/student/consent'

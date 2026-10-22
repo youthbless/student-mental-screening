@@ -9,8 +9,8 @@
         text-color="#cfd8e3"
         active-text-color="#ffffff"
       >
-        <el-menu-item index="/student/scale">
-          <el-icon><Edit /></el-icon><span>量表筛查</span>
+        <el-menu-item index="/student/tasks">
+          <el-icon><Edit /></el-icon><span>筛查任务</span>
         </el-menu-item>
         <el-menu-item index="/student/report">
           <el-icon><Document /></el-icon><span>我的报告</span>
@@ -20,6 +20,9 @@
         </el-menu-item>
         <el-menu-item index="/student/crisis">
           <el-icon><FirstAidKit /></el-icon><span>危机资源</span>
+        </el-menu-item>
+        <el-menu-item index="/student/consent">
+          <el-icon><Document /></el-icon><span>知情同意</span>
         </el-menu-item>
       </el-menu>
     </el-aside>
@@ -34,7 +37,7 @@
           </span>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item command="logout">退出登录</el-dropdown-item>
+              <el-dropdown-item command="logout" :disabled="loggingOut">{{ loggingOut ? '正在退出…' : '退出登录' }}</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
@@ -47,7 +50,7 @@
 </template>
 
 <script setup>
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/store/user'
 import { getConsent } from '@/api'
@@ -55,10 +58,11 @@ import { getConsent } from '@/api'
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
+const loggingOut = ref(false)
 
 onMounted(async () => {
-  // 学生未签署知情同意时，引导到同意页
-  if (userStore.role === 'STUDENT' && route.path !== '/student/consent') {
+  // 求助资源和同意管理始终可访问，其余学生页面需先同意。
+  if (userStore.role === 'STUDENT' && !['/student/consent', '/student/crisis'].includes(route.path)) {
     try {
       const c = await getConsent()
       if (!c.agreed) {
@@ -70,10 +74,17 @@ onMounted(async () => {
   }
 })
 
-function onCommand(cmd) {
-  if (cmd === 'logout') {
-    userStore.logout()
-    router.push('/login')
+async function onCommand(cmd) {
+  if (cmd === 'logout' && !loggingOut.value) {
+    loggingOut.value = true
+    try {
+      await userStore.logout()
+      await router.replace('/login')
+    } catch {
+      // 请求拦截器已提示，未确认退出时保留当前页面。
+    } finally {
+      loggingOut.value = false
+    }
   }
 }
 </script>

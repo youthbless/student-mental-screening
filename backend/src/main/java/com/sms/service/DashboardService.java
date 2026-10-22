@@ -1,9 +1,7 @@
 package com.sms.service;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.sms.common.enums.RiskLevel;
-import com.sms.common.enums.Role;
 import com.sms.entity.Assessment;
 import com.sms.entity.RiskRecord;
 import com.sms.entity.ScaleRecord;
@@ -13,6 +11,7 @@ import com.sms.mapper.RiskRecordMapper;
 import com.sms.mapper.ScaleRecordMapper;
 import com.sms.mapper.UserMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -28,30 +27,36 @@ public class DashboardService {
     private final ScaleRecordMapper scaleRecordMapper;
     private final RiskRecordMapper riskRecordMapper;
     private final UserMapper userMapper;
+    private final TeacherDataScope scope;
 
     public DashboardService(AssessmentMapper assessmentMapper,
                             ScaleRecordMapper scaleRecordMapper,
                             RiskRecordMapper riskRecordMapper,
-                            UserMapper userMapper) {
+                            UserMapper userMapper, TeacherDataScope scope) {
         this.assessmentMapper = assessmentMapper;
         this.scaleRecordMapper = scaleRecordMapper;
         this.riskRecordMapper = riskRecordMapper;
         this.userMapper = userMapper;
+        this.scope = scope;
     }
 
+    @Transactional(readOnly = true)
     public Map<String, Object> overview() {
+        Long teacherId = scope.teacherId();
         Map<String, Object> result = new HashMap<>();
-        result.put("riskDistribution", riskDistribution());
-        result.put("scaleStats", scaleStats());
-        result.put("trend", trend());
-        result.put("pendingRiskCount", pendingRiskCount());
-        result.put("studentCount", studentCount());
-        result.put("assessmentCount", assessmentCount());
+        result.put("riskDistribution", riskDistribution(teacherId));
+        result.put("scaleStats", scaleStats(teacherId));
+        result.put("trend", trend(teacherId));
+        result.put("pendingRiskCount", pendingRiskCount(teacherId));
+        result.put("studentCount", studentCount(teacherId));
+        result.put("assessmentCount", assessmentCount(teacherId));
         return result;
     }
 
-    private List<Map<String, Object>> riskDistribution() {
-        QueryWrapper<Assessment> qw = new QueryWrapper<>();
+    private List<Map<String, Object>> riskDistribution(Long teacherId) {
+        QueryWrapper<Assessment> qw = scope.students(new QueryWrapper<>(), "assessment.user_id", teacherId);
+        // 旧颜色分布只统计旧报告；新版独立维度另待 T06，不能混合两个口径。
+        qw.isNull("rule_version");
         qw.select("risk_level AS level", "COUNT(*) AS cnt").groupBy("risk_level");
         List<Map<String, Object>> rows = assessmentMapper.selectMaps(qw);
 
@@ -77,8 +82,8 @@ public class DashboardService {
         return result;
     }
 
-    private List<Map<String, Object>> scaleStats() {
-        QueryWrapper<ScaleRecord> qw = new QueryWrapper<>();
+    private List<Map<String, Object>> scaleStats(Long teacherId) {
+        QueryWrapper<ScaleRecord> qw = scope.students(new QueryWrapper<>(), "scale_record.user_id", teacherId);
         qw.select("scale_type AS scaleType", "AVG(total_score) AS avgScore", "COUNT(*) AS cnt")
                 .groupBy("scale_type");
         List<Map<String, Object>> rows = scaleRecordMapper.selectMaps(qw);
@@ -93,9 +98,9 @@ public class DashboardService {
         return result;
     }
 
-    private List<Map<String, Object>> trend() {
+    private List<Map<String, Object>> trend(Long teacherId) {
         LocalDateTime start = LocalDate.now().minusDays(6).atStartOfDay();
-        QueryWrapper<Assessment> qw = new QueryWrapper<>();
+        QueryWrapper<Assessment> qw = scope.students(new QueryWrapper<>(), "assessment.user_id", teacherId);
         qw.select("DATE_FORMAT(created_at, '%Y-%m-%d') AS date", "COUNT(*) AS cnt")
                 .ge("created_at", start)
                 .groupBy("DATE_FORMAT(created_at, '%Y-%m-%d')")
@@ -111,20 +116,19 @@ public class DashboardService {
         return result;
     }
 
-    private long pendingRiskCount() {
-        Long c = riskRecordMapper.selectCount(new LambdaQueryWrapper<RiskRecord>()
-                .eq(RiskRecord::getStatus, "PENDING"));
+    private long pendingRiskCount(Long teacherId) {
+        Long c = riskRecordMapper.selectCount(scope.students(new QueryWrapper<RiskRecord>(), "risk_record.user_id", teacherId)
+                .eq("status", "PENDING"));
         return c == null ? 0 : c;
     }
 
-    private long studentCount() {
-        Long c = userMapper.selectCount(new LambdaQueryWrapper<User>()
-                .eq(User::getRole, Role.STUDENT.name()));
+    private long studentCount(Long teacherId) {
+        Long c = userMapper.selectCount(scope.students(new QueryWrapper<User>(), "sys_user.id", teacherId));
         return c == null ? 0 : c;
     }
 
-    private long assessmentCount() {
-        Long c = assessmentMapper.selectCount(new LambdaQueryWrapper<>());
+    private long assessmentCount(Long teacherId) {
+        Long c = assessmentMapper.selectCount(scope.students(new QueryWrapper<Assessment>(), "assessment.user_id", teacherId));
         return c == null ? 0 : c;
     }
 }

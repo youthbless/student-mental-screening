@@ -2,6 +2,8 @@ package com.sms.security;
 
 import com.sms.common.BizException;
 import com.sms.common.ResultCode;
+import com.sms.entity.User;
+import com.sms.mapper.UserMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -12,6 +14,7 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Arrays;
+import java.util.Objects;
 
 /**
  * 鉴权拦截器：校验 JWT + 角色
@@ -26,13 +29,16 @@ public class AuthInterceptor implements HandlerInterceptor {
     private String prefix;
 
     private final JwtUtil jwtUtil;
+    private final UserMapper userMapper;
 
-    public AuthInterceptor(JwtUtil jwtUtil) {
+    public AuthInterceptor(JwtUtil jwtUtil, UserMapper userMapper) {
         this.jwtUtil = jwtUtil;
+        this.userMapper = userMapper;
     }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        UserContext.clear();
         if (!(handler instanceof HandlerMethod)) {
             return true;
         }
@@ -43,7 +49,14 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
 
         CurrentUser user = jwtUtil.parseToken(token);
-        UserContext.set(user);
+        User account = userMapper.selectById(user.getUserId());
+        if (account == null || !Boolean.TRUE.equals(account.getEnabled())
+                || !Objects.equals(account.getTokenVersion(), user.getTokenVersion())
+                || !Objects.equals(account.getRole(), user.getRole())) {
+            throw new BizException(ResultCode.UNAUTHORIZED);
+        }
+        user.setUsername(account.getUsername());
+        user.setRealName(account.getRealName());
 
         // 角色校验
         HandlerMethod hm = (HandlerMethod) handler;
@@ -54,6 +67,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (rr != null && !Arrays.asList(rr.value()).contains(user.getRole())) {
             throw new BizException(ResultCode.FORBIDDEN);
         }
+        UserContext.set(user);
         return true;
     }
 

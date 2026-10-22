@@ -20,7 +20,7 @@ public class LlmProperties {
     @Data
     public static class Doubao {
         private String apiKey = "";
-        private String model = "doubao-pro-32k";
+        private String model = "doubao-seed-evolving";
         private String endpoint = "https://ark.cn-beijing.volces.com/api/v3/chat/completions";
         private int timeoutMs = 30000;
     }

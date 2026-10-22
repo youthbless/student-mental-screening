@@ -19,8 +19,11 @@ public class RiskRecord {
 
     private Long assessmentId;
 
-    /** RED / YELLOW */
+    /** 新版为 SAFETY / REVIEW；RED / YELLOW 仅保留历史语义。 */
     private String level;
+    private String batchId;
+    private Long taskId;
+    private String ruleVersion;
 
     private String reason;
 
@@ -30,6 +33,10 @@ public class RiskRecord {
     private Long reviewerId;
 
     private String reviewRemark;
+    private String reviewSuggestion;
+    private Long reviewVersion;
+    private Long reviewBasisVersion;
+    private LocalDateTime reviewUpdatedAt;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private LocalDateTime reviewedAt;

@@ -30,6 +30,10 @@ public class JwtUtil {
     }
 
     public String generateToken(Long userId, String username, String role, String realName) {
+        return generateToken(userId, username, role, realName, 0L);
+    }
+
+    public String generateToken(Long userId, String username, String role, String realName, Long tokenVersion) {
         Date now = new Date();
         Date expire = new Date(now.getTime() + expireHours * 3600_000L);
         return Jwts.builder()
@@ -37,6 +41,7 @@ public class JwtUtil {
                 .claim("userId", userId)
                 .claim("role", role)
                 .claim("realName", realName == null ? "" : realName)
+                .claim("tokenVersion", tokenVersion)
                 .issuedAt(now)
                 .expiration(expire)
                 .signWith(key())
@@ -53,7 +58,11 @@ public class JwtUtil {
             Long userId = claims.get("userId", Long.class);
             String role = claims.get("role", String.class);
             String realName = claims.get("realName", String.class);
-            return new CurrentUser(userId, claims.getSubject(), role, realName);
+            Long tokenVersion = claims.get("tokenVersion", Long.class);
+            if (userId == null || role == null || tokenVersion == null) {
+                throw new BizException(ResultCode.UNAUTHORIZED);
+            }
+            return new CurrentUser(userId, claims.getSubject(), role, realName, tokenVersion);
         } catch (JwtException | IllegalArgumentException e) {
             throw new BizException(ResultCode.UNAUTHORIZED);
         }

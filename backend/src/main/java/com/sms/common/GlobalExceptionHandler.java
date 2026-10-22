@@ -6,6 +6,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 
 /**
  * 全局异常处理
@@ -24,6 +25,11 @@ public class GlobalExceptionHandler {
         FieldError fieldError = e.getBindingResult().getFieldError();
         String msg = fieldError == null ? "参数校验失败" : fieldError.getDefaultMessage();
         return Result.fail(ResultCode.BAD_REQUEST.getCode(), msg);
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public Result<Void> handleUnreadableBody(HttpMessageNotReadableException e) {
+        return Result.fail(ResultCode.BAD_REQUEST.getCode(), "请求内容缺失或格式不正确");
     }
 
     @ExceptionHandler(Exception.class)

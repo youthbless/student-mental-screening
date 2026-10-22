@@ -1,135 +1,58 @@
 package com.sms.service;
 
-import com.sms.common.enums.RiskLevel;
+import cn.hutool.json.JSONUtil;
 import com.sms.common.enums.ScaleType;
-import com.sms.config.RiskThreshold;
-import com.sms.mapper.ConfigItemMapper;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
+import com.sms.entity.*;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-
-import java.util.Arrays;
-import java.util.Collections;
-
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * RiskEngine 单元测试 — 覆盖所有风险分级规则和边界条件。
- */
-@ExtendWith(MockitoExtension.class)
 class RiskEngineTest {
-
-    private RiskEngine riskEngine;
-
-    @BeforeEach
-    void setUp() {
-        RiskThreshold threshold = new RiskThreshold(null);
-        // 默认阈值: yellow=10, red=15, crisisQ9=2
-        riskEngine = new RiskEngine(threshold);
+    private final RiskEngine engine=new RiskEngine();
+    private ScreeningIntake intake(String impact,String help) {
+        var i=new ScreeningIntake();i.setImpact(impact);i.setHelpSeeking(help);return i;
     }
-
-    @Test
-    @DisplayName("PHQ-9 总分 9 分应为 GREEN")
-    void phq9_score9_shouldBeGreen() {
-        RiskLevel level = riskEngine.evaluate(ScaleType.PHQ9, 9, Collections.nCopies(9, 0));
-        assertEquals(RiskLevel.GREEN, level);
+    private ScaleRecord record(String type,int score,int q9) {
+        var r=new ScaleRecord();r.setScaleType(type);r.setTotalScore(score);
+        var answers=new ArrayList<>(Collections.nCopies(type.equals("PHQ9")?9:7,0));
+        if (type.equals("PHQ9")) answers.set(8,q9);
+        r.setAnswers(JSONUtil.toJsonStr(answers));return r;
     }
-
-    @Test
-    @DisplayName("PHQ-9 总分 10 分应为 YELLOW（边界值）")
-    void phq9_score10_shouldBeYellow() {
-        RiskLevel level = riskEngine.evaluate(ScaleType.PHQ9, 10, Collections.nCopies(9, 1));
-        assertEquals(RiskLevel.YELLOW, level);
+    @ParameterizedTest
+    @CsvSource({"PHQ9,4,NONE","PHQ9,5,MILD","PHQ9,9,MILD","PHQ9,10,MODERATE","PHQ9,14,MODERATE",
+      "PHQ9,15,MODERATELY_SEVERE","PHQ9,19,MODERATELY_SEVERE","PHQ9,20,SEVERE","PHQ9,27,SEVERE",
+      "GAD7,4,NONE","GAD7,5,MILD","GAD7,9,MILD","GAD7,10,MODERATE","GAD7,14,MODERATE","GAD7,15,SEVERE","GAD7,21,SEVERE"})
+    void severityBoundariesRemainIndependent(String type,int score,String severity) {
+        assertEquals(severity,engine.severity(ScaleType.valueOf(type),score));
     }
-
-    @Test
-    @DisplayName("PHQ-9 总分 14 分应为 YELLOW（边界值）")
-    void phq9_score14_shouldBeYellow() {
-        RiskLevel level = riskEngine.evaluate(ScaleType.PHQ9, 14,
-                Arrays.asList(2, 2, 2, 2, 2, 2, 1, 1, 0));
-        assertEquals(RiskLevel.YELLOW, level);
+    @ParameterizedTest
+    @CsvSource({"9,9,BELOW_CUTOFFS,false","10,9,DEPRESSION,true","9,10,ANXIETY,true","10,10,BOTH,true","20,21,BOTH,true"})
+    void focusUsesBothScoresWithoutSummingOrInferringDisease(int phq,int gad,String focus,boolean review) {
+        var d=engine.evaluate(List.of(record("PHQ9",phq,0),record("GAD7",gad,0)),intake("NOT_PROVIDED","NOT_PROVIDED"));
+        assertEquals(focus,d.focusDirection());assertEquals(review,d.reviewRequired());assertFalse(d.safetyConcern());
     }
-
-    @Test
-    @DisplayName("PHQ-9 总分 15 分应为 RED（边界值）")
-    void phq9_score15_shouldBeRed() {
-        RiskLevel level = riskEngine.evaluate(ScaleType.PHQ9, 15,
-                Arrays.asList(2, 2, 2, 2, 2, 2, 1, 1, 1));
-        assertEquals(RiskLevel.RED, level);
+    @Test void nonzeroSafetyItemIsIndependentAndDoesNotWaitForCompanion() {
+        for(int q=1;q<=3;q++) {
+            var d=engine.evaluate(List.of(record("PHQ9",q,q)),intake("NONE","NO"));
+            assertEquals("INCOMPLETE",d.focusDirection());assertTrue(d.safetyConcern());assertTrue(d.reviewRequired());
+            assertTrue(d.explanation().contains("不等同于当前即刻危险"));
+        }
     }
-
-    @Test
-    @DisplayName("GAD-7 总分 9 分应为 GREEN")
-    void gad7_score9_shouldBeGreen() {
-        RiskLevel level = riskEngine.evaluate(ScaleType.GAD7, 9, Collections.nCopies(7, 1));
-        assertEquals(RiskLevel.GREEN, level);
+    @Test void highTotalDoesNotBecomeASafetyConcern() {
+        var d=engine.evaluate(List.of(record("PHQ9",24,0),record("GAD7",21,0)),intake("NONE","NO"));
+        assertTrue(d.reviewRequired());assertFalse(d.safetyConcern());
     }
-
-    @Test
-    @DisplayName("GAD-7 总分 10 分应为 YELLOW")
-    void gad7_score10_shouldBeYellow() {
-        RiskLevel level = riskEngine.evaluate(ScaleType.GAD7, 10, Collections.nCopies(7, 1));
-        assertEquals(RiskLevel.YELLOW, level);
+    @Test void lowScoresWithMarkedImpactOrHelpRequestStillNeedReview() {
+        for(var i:List.of(intake("MODERATE","NO"),intake("SEVERE","NO"),intake("NONE","YES"))) {
+            var d=engine.evaluate(List.of(record("PHQ9",0,0),record("GAD7",0,0)),i);
+            assertEquals("BELOW_CUTOFFS",d.focusDirection());assertTrue(d.reviewRequired());assertFalse(d.safetyConcern());
+        }
     }
-
-    @Test
-    @DisplayName("GAD-7 总分 15 分应为 RED")
-    void gad7_score15_shouldBeRed() {
-        RiskLevel level = riskEngine.evaluate(ScaleType.GAD7, 15, Collections.nCopies(7, 2));
-        assertEquals(RiskLevel.RED, level);
-    }
-
-    @Test
-    @DisplayName("PHQ-9 第 9 题得分 2 分（危机项）直接判 RED")
-    void phq9_crisisQ9_score2_shouldBeRed() {
-        // 总分仅 5 分（GREEN 范围），但第 9 题 2 分
-        RiskLevel level = riskEngine.evaluate(ScaleType.PHQ9, 5,
-                Arrays.asList(1, 1, 0, 0, 1, 0, 0, 0, 2));
-        assertEquals(RiskLevel.RED, level);
-    }
-
-    @Test
-    @DisplayName("PHQ-9 第 9 题得分 3 分（危机项）直接判 RED")
-    void phq9_crisisQ9_score3_shouldBeRed() {
-        RiskLevel level = riskEngine.evaluate(ScaleType.PHQ9, 3,
-                Arrays.asList(0, 0, 0, 0, 0, 0, 0, 0, 3));
-        assertEquals(RiskLevel.RED, level);
-    }
-
-    @Test
-    @DisplayName("PHQ-9 第 9 题得分 1 分不触发危机")
-    void phq9_crisisQ9_score1_shouldNotTriggerCrisis() {
-        RiskLevel level = riskEngine.evaluate(ScaleType.PHQ9, 5,
-                Arrays.asList(1, 1, 0, 0, 1, 0, 0, 0, 1));
-        assertEquals(RiskLevel.GREEN, level);
-    }
-
-    @Test
-    @DisplayName("GAD-7 无危机项判定（第 9 题不适用于 GAD-7）")
-    void gad7_noCrisisItem() {
-        // GAD-7 只有 7 题，第 9 题不存在
-        RiskLevel level = riskEngine.evaluate(ScaleType.GAD7, 15, Collections.nCopies(7, 2));
-        assertEquals(RiskLevel.RED, level);
-    }
-
-    @Test
-    @DisplayName("危机原因描述正确")
-    void crisisReason_shouldDescribeCorrectly() {
-        String reason = riskEngine.crisisReason(ScaleType.PHQ9,
-                Arrays.asList(0, 0, 0, 0, 0, 0, 0, 0, 2));
-        assertNotNull(reason);
-        assertTrue(reason.contains("第 9 题"));
-        assertTrue(reason.contains("2"));
-    }
-
-    @Test
-    @DisplayName("无危机时返回 null")
-    void crisisReason_noCrisis_shouldReturnNull() {
-        String reason = riskEngine.crisisReason(ScaleType.PHQ9,
-                Arrays.asList(1, 1, 0, 0, 1, 0, 0, 0, 0));
-        assertNull(reason);
+    @Test void declinedOrMissingContextIsNotInventedAsImpactOrNeed() {
+        var d=engine.evaluate(List.of(record("GAD7",0,0)),intake("DECLINED","NOT_PROVIDED"));
+        assertFalse(d.reviewRequired());assertEquals("INCOMPLETE",d.focusDirection());
+        assertTrue(d.explanation().contains("保持未知"));assertTrue(d.explanation().contains("不能保证没有风险"));
     }
 }

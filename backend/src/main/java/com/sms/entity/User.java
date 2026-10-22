@@ -26,6 +26,11 @@ public class User {
 
     private String role;
 
+    private Boolean enabled = true;
+
+    @JsonIgnore
+    private Long tokenVersion = 0L;
+
     private String studentNo;
 
     private String phone;

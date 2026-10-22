@@ -1,21 +1,25 @@
 <template>
   <div class="dashboard">
+    <h2>历史记录统计</h2>
+    <el-alert class="scope-note" title="统计当前负责学生的历史记录。颜色分布只含旧版报告，新报告不计入旧颜色；报告次数和量表各自按记录计数，不能作为确诊人数或患病率。" type="info" :closable="false" />
+    <el-alert v-if="loadError" class="scope-note" title="统计加载失败，请重试。" type="error" :closable="false" />
+    <el-button v-if="loadError" class="scope-note" :loading="loading" @click="loadDashboard">重新加载</el-button>
     <el-row :gutter="16" class="stats">
       <el-col :span="8">
         <el-card class="stat-card">
-          <div class="stat-value" style="color: #409eff">{{ data.studentCount }}</div>
+          <div class="stat-value" style="color: #409eff">{{ loading || loadError ? '—' : data.studentCount }}</div>
           <div class="stat-label">学生人数</div>
         </el-card>
       </el-col>
       <el-col :span="8">
         <el-card class="stat-card">
-          <div class="stat-value" style="color: #67c23a">{{ data.assessmentCount }}</div>
-          <div class="stat-label">评估次数</div>
+          <div class="stat-value" style="color: #67c23a">{{ loading || loadError ? '—' : data.assessmentCount }}</div>
+          <div class="stat-label">历史报告记录数</div>
         </el-card>
       </el-col>
       <el-col :span="8">
         <el-card class="stat-card">
-          <div class="stat-value" style="color: #f56c6c">{{ data.pendingRiskCount }}</div>
+          <div class="stat-value" style="color: #f56c6c">{{ loading || loadError ? '—' : data.pendingRiskCount }}</div>
           <div class="stat-label">待审核预警</div>
         </el-card>
       </el-col>
@@ -60,7 +64,9 @@ const data = ref({
 const pieRef = ref(null)
 const barRef = ref(null)
 const lineRef = ref(null)
+const loading = ref(true), loadError = ref(false)
 let charts = []
+let loadSequence = 0
 
 function scaleName(t) {
   return t === 'GAD7' ? 'GAD-7' : 'PHQ-9'
@@ -69,15 +75,17 @@ function scaleName(t) {
 function renderCharts() {
   const pie = echarts.init(pieRef.value)
   pie.setOption({
-    title: { text: '风险等级分布', left: 'center' },
+    title: { text: '旧版颜色分布\n（旧报告记录）', left: 'center' },
     tooltip: { trigger: 'item' },
     color: ['#67c23a', '#e6a23c', '#f56c6c'],
     series: [
       {
         type: 'pie',
-        radius: '62%',
+        radius: '58%',
+        center: ['50%', '58%'],
+        minShowLabelAngle: 1,
         data: data.value.riskDistribution.map((d) => ({ name: d.name, value: d.value })),
-        label: { formatter: '{b}: {c}' }
+        label: { formatter: '{b}: {c}', position: 'inside', color: '#303133' }
       }
     ]
   })
@@ -127,17 +135,29 @@ function resize() {
   charts.forEach((c) => c.resize())
 }
 
-onMounted(async () => {
+async function loadDashboard() {
+  const sequence = ++loadSequence
+  loading.value = true; loadError.value = false
+  charts.forEach((c) => c.dispose()); charts = []
   try {
-    data.value = await getDashboard()
+    const result = await getDashboard()
+    if (sequence !== loadSequence) return
+    data.value = result
     renderCharts()
   } catch (e) {
-    // 拦截器已提示
+    if (sequence === loadSequence) loadError.value = true
+  } finally {
+    if (sequence === loadSequence) loading.value = false
   }
+}
+
+onMounted(async () => {
   window.addEventListener('resize', resize)
+  await loadDashboard()
 })
 
 onBeforeUnmount(() => {
+  ++loadSequence
   window.removeEventListener('resize', resize)
   charts.forEach((c) => c.dispose())
 })
@@ -147,6 +167,7 @@ onBeforeUnmount(() => {
 .stats {
   margin-bottom: 16px;
 }
+.scope-note { margin-bottom: 16px; }
 .stat-card {
   text-align: center;
 }

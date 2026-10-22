@@ -65,10 +65,12 @@ async function onSubmit() {
     const role = userStore.role
     if ((role === 'STUDENT') && !resp?.consentAgreed) {
       router.push('/student/consent')
-    } else if (role === 'ADMIN' || role === 'COUNSELOR') {
-      router.push('/admin/dashboard')
+    } else if (role === 'ADMIN') {
+      router.push('/admin/users')
+    } else if (role === 'COUNSELOR') {
+      router.push('/teacher/classes')
     } else {
-      router.push('/student/scale')
+      router.push('/student/tasks')
     }
   } catch (e) {
     // 错误提示已在请求拦截器中处理

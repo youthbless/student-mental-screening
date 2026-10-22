@@ -5,25 +5,32 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.sms.common.BizException;
 import com.sms.common.ResultCode;
 import com.sms.common.ScaleCatalog;
-import com.sms.common.enums.RiskLevel;
+import com.sms.entity.ScreeningIntake;
 import com.sms.common.enums.ScaleType;
 import com.sms.dto.Question;
 import com.sms.dto.ScaleSubmitRequest;
 import com.sms.entity.Assessment;
 import com.sms.entity.RiskRecord;
 import com.sms.entity.ScaleRecord;
+import com.sms.entity.User;
 import com.sms.mapper.AssessmentMapper;
 import com.sms.mapper.RiskRecordMapper;
 import com.sms.mapper.ScaleRecordMapper;
+import com.sms.mapper.UserMapper;
 import com.sms.service.llm.AnalysisResult;
+import com.sms.service.llm.FallbackTemplates;
 import com.sms.service.llm.LlmService;
 import com.sms.vo.AssessmentVO;
+import com.sms.vo.ScreeningBatchVO;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class ScaleService {
@@ -34,19 +41,26 @@ public class ScaleService {
     private final ConsentService consentService;
     private final RiskEngine riskEngine;
     private final LlmService llmService;
+    private final UserMapper userMapper;
+    private final ScreeningTaskService taskService;
+    private final ScreeningIntakeService intakeService;
 
     public ScaleService(ScaleRecordMapper scaleRecordMapper,
                         AssessmentMapper assessmentMapper,
                         RiskRecordMapper riskRecordMapper,
                         ConsentService consentService,
                         RiskEngine riskEngine,
-                        LlmService llmService) {
+                        LlmService llmService,
+                        UserMapper userMapper, ScreeningTaskService taskService, ScreeningIntakeService intakeService) {
         this.scaleRecordMapper = scaleRecordMapper;
         this.assessmentMapper = assessmentMapper;
         this.riskRecordMapper = riskRecordMapper;
         this.consentService = consentService;
         this.riskEngine = riskEngine;
         this.llmService = llmService;
+        this.userMapper = userMapper;
+        this.taskService = taskService;
+        this.intakeService = intakeService;
     }
 
     public List<Question> questions(String scaleType) {
@@ -56,104 +70,146 @@ public class ScaleService {
     /**
      * 提交量表：保存作答 → 风险引擎分级 → LLM 生成摘要建议 → 生成评估报告 → 必要时生成预警记录。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AssessmentVO submit(Long userId, ScaleSubmitRequest req) {
-        if (!consentService.hasAgreed(userId)) {
-            throw new BizException(ResultCode.CONSENT_REQUIRED);
-        }
+        consentService.requireAgreed(userId);
+        String batchId = normalizeBatchId(req.getBatchId());
         ScaleType type = parseType(req.getScaleType());
         List<Integer> answers = req.getAnswers();
         validateAnswers(type, answers);
 
+        // 同一用户的提交串行化，防止两份量表并发提交时都生成不完整的批次报告。
+        User user = userMapper.selectOne(new LambdaQueryWrapper<User>()
+                .eq(User::getId, userId).last("FOR UPDATE"));
+        if (user == null) throw new BizException(ResultCode.UNAUTHORIZED);
+        if (!"STUDENT".equals(user.getRole()) || !Boolean.TRUE.equals(user.getEnabled()))
+            throw new BizException(ResultCode.FORBIDDEN);
+        // 等待前一笔提交期间用户可能已经撤回同意，获得锁后重新确认。
+        consentService.requireAgreed(userId);
+        taskService.requireOpen(userId, batchId);
+        ScreeningIntake intake = intakeService.requireSaved(userId,batchId);
+        List<ScaleRecord> batchRecords = batchRecords(userId, batchId);
+        if (batchRecords.stream().anyMatch(r -> type.name().equals(r.getScaleType()))) {
+            throw new BizException(ResultCode.BAD_REQUEST.getCode(), "本任务已提交该量表，请勿重复提交");
+        }
+        ScaleRecord otherRecord = batchRecords.stream().findFirst().orElse(null);
+
         int totalScore = answers.stream().mapToInt(Integer::intValue).sum();
-        String severity = severity(type, totalScore);
+        String severity = riskEngine.severity(type, totalScore);
 
         // 1. 保存作答记录
         ScaleRecord record = new ScaleRecord();
         record.setUserId(userId);
+        record.setBatchId(batchId);
         record.setScaleType(type.name());
+        record.setQuestionnaireVersion(ScaleCatalog.VERSION);
         record.setAnswers(JSONUtil.toJsonStr(answers));
         record.setTotalScore(totalScore);
         record.setSeverity(severity);
         record.setCreatedAt(LocalDateTime.now());
-        scaleRecordMapper.insert(record);
+        try {
+            scaleRecordMapper.insert(record);
+        } catch (DuplicateKeyException e) {
+            throw new BizException(ResultCode.BAD_REQUEST.getCode(), "本轮已提交该量表，请勿重复提交");
+        }
 
-        // 2. 风险引擎：当前量表等级 + 综合另一量表，取较高者
-        RiskLevel current = riskEngine.evaluate(type, totalScore, answers);
-        RiskLevel other = evaluateOther(userId, type);
-        RiskLevel combined = RiskLevel.max(current, other);
-
-        // 3. LLM 生成摘要与建议（AI 不判风险）
-        AnalysisResult ai = llmService.analyze(type.getName(), totalScore,
-                ScaleCatalog.buildAnswerText(type, answers));
+        // 只使用当前轮次的完整作答；新报告使用已标明的新版本，旧报告本身不重算。
+        List<ScaleRecord> sources = new ArrayList<>(); sources.add(record);
+        if (otherRecord != null) {
+            validateAnswers(parseType(otherRecord.getScaleType()),parseAnswers(otherRecord.getAnswers()));
+            sources.add(otherRecord);
+        }
+        var decision = riskEngine.evaluate(sources,intake);
+        // AI 仅作为当前单份量表的附加说明，完整本轮解释来自固定规则；安全提示不能由 AI 覆盖。
+        AnalysisResult ai = decision.safetyConcern() ? FallbackTemplates.crisisAnalysis("PHQ-9 第 9 题非零，提示需进一步安全评估")
+                : llmService.analyze(type.getName(), totalScore, ScaleCatalog.buildAnswerText(type, answers));
 
         // 4. 保存评估报告
         Assessment assessment = new Assessment();
         assessment.setUserId(userId);
         assessment.setScaleRecordId(record.getId());
+        assessment.setOtherScaleRecordId(otherRecord == null ? null : otherRecord.getId());
+        assessment.setRiskReason(decision.explanation());
+        assessment.setRuleVersion(RiskEngine.VERSION);
+        assessment.setFocusDirection(decision.focusDirection());
+        assessment.setSafetyConcern(decision.safetyConcern());
+        assessment.setReviewRequired(decision.reviewRequired());
+        assessment.setReviewReasons(JSONUtil.toJsonStr(decision.reviewReasons()));
+        assessment.setIntakeSnapshot(JSONUtil.toJsonStr(java.util.Map.of("duration",intake.getDuration(),
+                "impact",intake.getImpact(),"helpSeeking",intake.getHelpSeeking())));
         assessment.setAiSummary(ai.getSummary());
         assessment.setAiSuggestion(ai.getSuggestion());
-        assessment.setRiskLevel(combined.name());
+        // 新报告不写旧颜色等级，避免混入历史颜色分布。
         assessment.setCreatedAt(LocalDateTime.now());
         assessmentMapper.insert(assessment);
 
-        // 5. 非绿级生成预警记录（允许升级：已有 PENDING 时若等级更高则更新）
-        if (combined != RiskLevel.GREEN) {
-            RiskRecord existingPending = getPendingRisk(userId);
-            String crisisReason = riskEngine.crisisReason(type, answers);
-            String reason = crisisReason != null ? crisisReason
-                    : "量表综合得分达到" + combined.name() + "级预警阈值";
-            if (existingPending != null) {
-                // 允许升级：更新等级和原因
-                if (combined.ordinal() > RiskLevel.valueOf(existingPending.getLevel()).ordinal()) {
-                    existingPending.setLevel(combined.name());
-                    existingPending.setReason(reason);
-                    existingPending.setAssessmentId(assessment.getId());
-                    riskRecordMapper.updateById(existingPending);
-                }
+        if (decision.reviewRequired()) {
+            RiskRecord pending = getPendingRisk(userId,batchId);
+            if (pending == null) {
+                pending = new RiskRecord(); pending.setUserId(userId); pending.setBatchId(batchId);
+                pending.setTaskId(intake.getTaskId()); pending.setRuleVersion(RiskEngine.VERSION);
+                pending.setStatus("PENDING"); pending.setCreatedAt(LocalDateTime.now());
+            }
+            boolean safety = decision.safetyConcern() || "SAFETY".equals(pending.getLevel());
+            pending.setLevel(safety ? "SAFETY" : "REVIEW");
+            // 教师当前列表不读取自述、持续时间、影响程度、求助选择或未授权摘要。
+            pending.setReason(safety ? "本轮量表出现安全关注线索，需及时由专业人员进一步评估；不等同于当前即刻危险"
+                    : "本轮需要人工复核，请联系学生核实；此列表不展示补充信息");
+            pending.setAssessmentId(assessment.getId());
+            if (pending.getId()==null) {
+                pending.setReviewVersion(0L);
+                riskRecordMapper.insert(pending);
             } else {
-                RiskRecord rr = new RiskRecord();
-                rr.setUserId(userId);
-                rr.setAssessmentId(assessment.getId());
-                rr.setLevel(combined.name());
-                rr.setStatus("PENDING");
-                rr.setReason(reason);
-                rr.setCreatedAt(LocalDateTime.now());
-                riskRecordMapper.insert(rr);
+                // 账号锁串行化量表提交和教师复核；依据变化使已打开的复核表单失效。
+                pending.setReviewVersion(pending.getReviewVersion()+1);
+                riskRecordMapper.updateById(pending);
             }
         }
 
-        return toVO(assessment, record);
+        return AssessmentViewFactory.create(assessment, record, otherRecord);
     }
 
     private void validateAnswers(ScaleType type, List<Integer> answers) {
-        if (answers.size() != type.getQuestionCount()) {
-            throw new BizException("作答题目数量不匹配，应为 " + type.getQuestionCount() + " 题");
+        if (answers == null || answers.size() != type.getQuestionCount()) {
+            throw new BizException(ResultCode.BAD_REQUEST.getCode(), "作答题目数量不匹配，应为 " + type.getQuestionCount() + " 题");
         }
         for (Integer a : answers) {
             if (a == null || a < 0 || a > 3) {
-                throw new BizException("作答分值须在 0-3 之间");
+                throw new BizException(ResultCode.BAD_REQUEST.getCode(), "作答分值须在 0-3 之间");
             }
         }
     }
 
-    private RiskLevel evaluateOther(Long userId, ScaleType currentType) {
-        ScaleType otherType = currentType == ScaleType.GAD7 ? ScaleType.PHQ9 : ScaleType.GAD7;
-        ScaleRecord other = scaleRecordMapper.selectOne(new LambdaQueryWrapper<ScaleRecord>()
-                .eq(ScaleRecord::getUserId, userId)
-                .eq(ScaleRecord::getScaleType, otherType.name())
-                .orderByDesc(ScaleRecord::getId)
-                .last("LIMIT 1"));
-        if (other == null) {
-            // 无另一量表历史数据时，视为安全（GREEN），不影响当前量表评级
-            return RiskLevel.GREEN;
-        }
-        return riskEngine.evaluate(otherType, other.getTotalScore(), parseAnswers(other.getAnswers()));
+    public ScreeningBatchVO batch(Long userId, String batchId) {
+        consentService.requireAgreed(userId);
+        String normalized = normalizeBatchId(batchId);
+        taskService.requireAssigned(userId, normalized);
+        List<ScaleRecord> records = batchRecords(userId, normalized);
+        ScreeningBatchVO vo = new ScreeningBatchVO();
+        vo.setBatchId(normalized);
+        vo.setRecords(records.stream().map(AssessmentViewFactory::scaleResult).toList());
+        vo.setComplete(records.stream().map(ScaleRecord::getScaleType).distinct().count() == 2);
+        return vo;
     }
 
-    private RiskRecord getPendingRisk(Long userId) {
+    private List<ScaleRecord> batchRecords(Long userId, String batchId) {
+        return scaleRecordMapper.selectList(new LambdaQueryWrapper<ScaleRecord>()
+                .eq(ScaleRecord::getUserId, userId)
+                .eq(ScaleRecord::getBatchId, batchId)
+                .orderByAsc(ScaleRecord::getId));
+    }
+
+    private String normalizeBatchId(String batchId) {
+        if (batchId == null || !batchId.matches("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")) {
+            throw new BizException(ResultCode.BAD_REQUEST.getCode(), "筛查批次格式不正确");
+        }
+        return UUID.fromString(batchId).toString();
+    }
+
+    private RiskRecord getPendingRisk(Long userId, String batchId) {
         return riskRecordMapper.selectOne(new LambdaQueryWrapper<RiskRecord>()
                 .eq(RiskRecord::getUserId, userId)
+                .eq(RiskRecord::getBatchId, batchId)
                 .eq(RiskRecord::getStatus, "PENDING")
                 .orderByDesc(RiskRecord::getId)
                 .last("LIMIT 1"));
@@ -166,38 +222,12 @@ public class ScaleService {
         return JSONUtil.parseArray(json).toList(Integer.class);
     }
 
-    private String severity(ScaleType type, int score) {
-        if (type == ScaleType.GAD7) {
-            if (score >= 15) return "SEVERE";
-            if (score >= 10) return "MODERATE";
-            if (score >= 5) return "MILD";
-            return "NONE";
-        }
-        if (score >= 20) return "SEVERE";
-        if (score >= 15) return "MODERATELY_SEVERE";
-        if (score >= 10) return "MODERATE";
-        if (score >= 5) return "MILD";
-        return "NONE";
-    }
-
     private ScaleType parseType(String s) {
         try {
             return ScaleType.valueOf(s.toUpperCase());
         } catch (Exception e) {
-            throw new BizException("未知量表类型：" + s);
+            throw new BizException(ResultCode.BAD_REQUEST.getCode(), "未知量表类型：" + s);
         }
     }
 
-    private AssessmentVO toVO(Assessment a, ScaleRecord r) {
-        AssessmentVO vo = new AssessmentVO();
-        vo.setId(a.getId());
-        vo.setScaleType(r.getScaleType());
-        vo.setTotalScore(r.getTotalScore());
-        vo.setSeverity(r.getSeverity());
-        vo.setAiSummary(a.getAiSummary());
-        vo.setAiSuggestion(a.getAiSuggestion());
-        vo.setRiskLevel(a.getRiskLevel());
-        vo.setCreatedAt(a.getCreatedAt());
-        return vo;
-    }
 }

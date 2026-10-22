@@ -11,7 +11,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/dashboard")
-@RequireRole({"ADMIN", "COUNSELOR"})
+@RequireRole({"COUNSELOR"})
 public class DashboardController {
 
     private final DashboardService dashboardService;
