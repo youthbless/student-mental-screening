@@ -1,7 +1,7 @@
 # 领域模型与术语表（Domain Model & Glossary）
 
 > **项目名称：** 学生心理状态辅助筛查与预警系统
-> **更新日期：** 2026-10-22（补充 T05 建议与修订号、T06 当前范围任务统计）
+> **更新日期：** 2026-10-22（补充 A03 知识版本与专业审核登记、T05 建议与修订号、T06 当前范围任务统计）
 
 ---
 
@@ -29,7 +29,10 @@
 | 学生当前归属 | ClassStudent | 学生最多归属一个班级，移班覆盖当前关系；不作为任务发布时的历史名单 |
 | 筛查任务 | ScreeningTask | 教师面向一个负责班级立即发布的双量表任务，截止后不接受新提交 |
 | 任务名单 | ScreeningTaskStudent | 发布时快照；每项任务的每名学生固定绑定一轮，移班不改写名单 |
-| 审计日志 | AuditLog | 登录等操作由 AOP 记录；账号与班级维护由服务在业务事务内记录，失败时一起回滚 |
+| 知识条目 | KnowledgeArticle | 管理员维护的心理知识当前版本指针、启用状态和并发修订号；仅启用已登记完整专业审核的版本 |
+| 知识版本 | KnowledgeVersion | 不可覆盖的正文与来源快照；正文修订新增版本，旧版本及审核只读保留 |
+| 专业审核登记 | Professional Review Registration | 管理员为当前知识版本登记一次外部审核人、日期和依据；与录入管理员分开，不自动启用 |
+| 审计日志 | AuditLog | 登录等操作由 AOP 记录；账号、班级及知识内容维护由服务在业务事务内记录，失败时一起回滚 |
 
 ### 技术术语
 
@@ -39,7 +42,7 @@
 | 大模型服务 | LLM Service | 抽象接口，当前支持 Doubao（火山方舟）和 Mock 两种实现 |
 | 火山方舟 | Volcengine Ark | 字节跳动旗下的 AI 推理服务平台，提供豆包大模型 API |
 | JWT | JSON Web Token | 带会话版本的签名令牌；每次请求与数据库中的启用状态、角色和会话版本核对 |
-| RBAC | Role-Based Access Control | 固定角色：STUDENT 访问本人学生端；COUNSELOR 访问当前负责班级、预警和统计；ADMIN 管理账号与班级关系 |
+| RBAC | Role-Based Access Control | 固定角色：STUDENT 访问本人学生端；COUNSELOR 访问当前负责班级、预警和统计；ADMIN 管理账号、班级关系及知识内容 |
 
 ---
 
@@ -60,9 +63,12 @@ sys_user (COUNSELOR, 1) --- (N) school_class
 school_class (1) --- (N) class_student
 sys_user (STUDENT, 1) --- (0..1) class_student
 
+knowledge_article (1) --- (N) knowledge_version
+sys_user (ADMIN, 1) --- (N) knowledge_version   — 录入管理员及审核登记管理员
+
 chat_message         — 独立于评估流程
 config_item          — 保留历史配置；新版规则不读取旧颜色阈值
-audit_log            — AOP 及账号、班级维护事务中的审计
+audit_log            — AOP 及账号、班级、知识内容维护事务中的审计
 ```
 
 ### 实体属性详情
@@ -154,6 +160,24 @@ T04 按记录的 `assessment_id` 精确读取来源，同一学生、任务固�
 - config_value: VARCHAR(200)
 - description: VARCHAR(255)
 
+#### knowledge_article（知识条目）
+- id: BIGINT 主键
+- current_version: INT，当前版本指针，指向 knowledge_version.version
+- revision: BIGINT，正文、审核及启停共用的并发修订号，条件更新时递增
+- enabled: TINYINT(1)，仅当前版本已登记完整专业审核时可启用；正文修订后自动停用
+- created_at / updated_at: DATETIME
+
+#### knowledge_version（知识版本与专业审核登记）
+- id: BIGINT 主键
+- article_id: BIGINT 外键，指向 knowledge_article；不级联删除
+- version: INT，与 article_id 组成唯一键；历史版本只读
+- title / category / manifestations / assessment_guide / applicability：正文纯文本及适用范围
+- source_name / source_url：来源名称与不含账号密码的 HTTP(S) 网址
+- created_by: BIGINT 外键，录入管理员，与专业审核人分开
+- created_at: DATETIME
+- reviewer_name / reviewed_on / review_evidence：外部专业审核人、审核日期及依据，仅登记一次
+- review_recorded_by / review_recorded_at：登记审核的管理员及时间，管理员角色由写入事务复核
+
 #### audit_log（审计日志）
 - id: BIGINT 主键
 - user_id: BIGINT 外键
@@ -169,3 +193,7 @@ T04 按记录的 `assessment_id` 精确读取来源，同一学生、任务固�
 ## 版本化初筛与授权（2026-10-16）
 
 `screening_intake` 与个人任务批次对应，保存自述密文、可选结构化信息、成人自我声明和逐任务共享状态。未提供／不愿回答／不确定不推成无影响或不需帮助。首次量表提交后内容固定，共享可单独撤回；总同意撤回关闭全部共享。新报告保存当时规则、字段和来源；原旧报告不重算。教师摘要读取已由 2026-10-18 的 [T03](teacher-results.md)实现：任务班级与学生当前班级的负责人双重匹配，独立最小投影，不返回报告／答案／自述／AI／聊天／求助选择；持续时间和影响需当前任务共享及最新 2.0 同意，SQL 未授权投影 NULL。旧颜色看板排除新版报告，按任务分类统计已由 [T06](task-statistics.md)补充：当前范围每人本轮计数，完整分布仅计受支持且有效的保存依据，未完成与旧版／未知／缺失单列，安全独立、待办条数与人数分开。具体定义与迁移见 [初筛与报告](screening-report.md)，决策见 ADR-013。
+
+## 知识版本与专业审核（2026-10-22）
+
+`knowledge_article (1) → (N) knowledge_version`。条目通过 `current_version` 指向唯一当前正文，`revision` 统一保护正文、审核和启停；任何正文修订都新增不可覆盖版本并自动停用，旧审核不能授权新正文。审核只对当前版本登记一次，外部审核人与录入管理员分别保存，登记后仍需显式启用。模块只提供管理员维护，启用内容尚未接入学生查询或 AI 检索。表结构、接口与验证见 [知识内容](knowledge-management.md)，决策见 ADR-018。
