@@ -30,6 +30,12 @@
         <el-menu-item v-if="userStore.role === 'ADMIN'" index="/admin/knowledge">
           <el-icon><Reading /></el-icon><span>心理知识内容</span>
         </el-menu-item>
+        <el-menu-item v-if="userStore.role === 'ADMIN'" index="/admin/resources">
+          <el-icon><FirstAidKit /></el-icon><span>求助资源管理</span>
+        </el-menu-item>
+        <el-menu-item v-if="userStore.role === 'ADMIN'" index="/admin/audit-logs">
+          <el-icon><Tickets /></el-icon><span>操作日志</span>
+        </el-menu-item>
         <el-menu-item v-if="userStore.role === 'COUNSELOR'" index="/teacher/risks">
           <el-icon><Warning /></el-icon><span>负责学生预警</span>
         </el-menu-item>

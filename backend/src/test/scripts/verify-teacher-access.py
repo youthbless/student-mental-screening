@@ -21,6 +21,9 @@ v.WEB_PORT = 15175
 v.ADMIN_PASSWORD = "TeacherScopeTest123!"
 sql, request = v.sql, v.request
 
+def review_body(remark):
+    return {'expectedVersion':0,'reviewSuggestion':'SUPPORT_PROVIDED','reviewRemark':remark}
+
 
 def setup():
     h.db((h.ROOT / "backend/src/main/resources/db/schema.sql").read_text(encoding="utf-8"))
@@ -85,7 +88,7 @@ def verify():
     h.check(True, 'foreign and nonexistent classes both return not found')
     risks = request('GET', '/risk/list?teacherId=3&userId=12', token=a)
     h.check({r['id'] for r in risks} == {2000, 2001, 2004, 2011, 2012}, 'risk list excludes foreign and unassigned students even with forged filters')
-    allowed_risk_fields = {'id', 'userId', 'realName', 'studentNo', 'classId', 'className', 'level', 'reason', 'status', 'reviewRemark', 'reviewerName', 'createdAt', 'reviewedAt'}
+    allowed_risk_fields = set('id userId realName studentNo classId className level taskId taskTitle ruleVersion evidenceStatus phq9Score phq9Severity phq9QuestionnaireVersion phq9SubmittedAt gad7Score gad7Severity gad7QuestionnaireVersion gad7SubmittedAt reviewCutoff phq9CutoffHit gad7CutoffHit safetyConcern reviewRequired evidenceCreatedAt reason status reviewRemark reviewerName createdAt reviewedAt reviewSuggestion reviewVersion reviewEvidenceChanged reviewUpdatedAt'.split())
     h.check(set(risks[0]) == allowed_risk_fields and risks[0]['realName'] != '本班学生甲', 'risk responses contain only masked identity, class, trigger and review fields')
     request('GET', '/risk/list?status=UNKNOWN', token=a, code=400)
     h.check(len(request('GET', '/risk/list?status=REVIEWED', token=a)) == 1, 'risk status filter is validated and scoped')
@@ -101,6 +104,7 @@ def verify():
     h.check(True, 'teacher has no direct access to full reports or chat endpoints')
     for path in ('/assessment/list', '/chat/history', '/scale/questions/PHQ9', '/consent/latest'):
         request('GET', path, token=admin, code=403)
+    request('POST', '/consent/agree', token=student)
     request('GET', '/scale/questions/PHQ9', token=student)
     request('GET', '/consent/latest', token=student)
     h.check(True, 'student routes retain student access and reject administrator access')
@@ -108,9 +112,9 @@ def verify():
     none = request('GET', '/dashboard/overview', token=empty)
     h.check(none['studentCount'] == none['assessmentCount'] == none['pendingRiskCount'] == 0 and none['scaleStats'] == [] and none['trend'] == [] and sum(r['value'] for r in none['riskDistribution']) == 0, 'all six aggregates are empty when teacher has no classes')
     for target in (2002, 2003, 99999):
-        request('POST', f'/risk/{target}/review', {'reviewRemark': 'not allowed'}, a, 404)
+        request('POST', f'/risk/{target}/review', review_body('not allowed'), a, 404)
     h.check(sql("SELECT COUNT(*) FROM audit_log WHERE action='风险审核';").stdout.strip() == '0', 'unauthorized risk IDs do not mutate or create review audit entries')
-    request('POST', '/risk/2000/review', {'reviewRemark': 'a' * 501}, a, 400)
+    request('POST', '/risk/2000/review', review_body('a' * 501), a, 400)
     h.check(sql('SELECT status FROM risk_record WHERE id=2000;').stdout.strip() == 'PENDING', 'oversized review note is rejected without changing status')
 
     # 模拟 A02 相同学生锁顺序的受控移班，验证先前通过范围查询的请求仍会重新授权。
@@ -119,37 +123,37 @@ def verify():
         race = subprocess.Popen([str(h.MYSQL_HOME / 'bin/mysql.exe'), '--no-defaults', '--host=127.0.0.1', f'--port={h.DB_PORT}', '--user=root', f'--password={h.db_password}', '--batch', '-e', race_sql], stdout=output, stderr=output, creationflags=h.CHILD_FLAGS)
         try:
             h.wait_for(lambda: sql("SELECT IS_USED_LOCK('teacher_scope_transfer') IS NOT NULL;").stdout.strip() == '1', race, 'controlled transfer')
-            request('POST', '/risk/2012/review', {'reviewRemark': 'stale teacher'}, a, 404)
+            request('POST', '/risk/2012/review', review_body('stale teacher'), a, 404)
             race.wait(timeout=8)
         finally:
             if race.poll() is None:
                 race.terminate(); race.wait(timeout=5)
     h.check(sql('SELECT status FROM risk_record WHERE id=2012;').stdout.strip() == 'PENDING', 'review blocked behind a transfer rechecks current ownership before writing')
     request('PUT', '/admin/classes/101/students/10', {'expectedClassId': 103}, admin)
-    request('POST', '/risk/2000/review', {'reviewRemark': '  本次核实记录  '}, a)
-    request('POST', '/risk/2000/review', {'reviewRemark': 'must not replace'}, a, 409)
+    request('POST', '/risk/2000/review', review_body('  本次核实记录  '), a)
+    request('POST', '/risk/2000/review', review_body('must not replace'), a, 409)
     h.check(sql('SELECT CONCAT(reviewer_id,\':\',review_remark) FROM risk_record WHERE id=2000;').stdout.strip() == '2:本次核实记录', 'authorized review records teacher and note once; replay cannot overwrite it')
     sql("CREATE TRIGGER fail_teacher_audit BEFORE INSERT ON audit_log FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='teacher review rollback verification';")
     try:
-        request('POST', '/risk/2004/review', {'reviewRemark': 'rollback'}, a, 500)
+        request('POST', '/risk/2004/review', review_body('rollback'), a, 500)
         h.check(sql('SELECT status FROM risk_record WHERE id=2004;').stdout.strip() == 'PENDING', 'audit insertion failure rolls back authorized review')
     finally:
         sql('DROP TRIGGER fail_teacher_audit;')
     before = int(sql("SELECT COUNT(*) FROM audit_log WHERE action='风险审核';").stdout.strip())
     with ThreadPoolExecutor(2) as pool:
-        futures = [pool.submit(h.api, 'POST', '/risk/2001/review', {'reviewRemark': 'concurrent'}, a) for _ in range(2)]
+        futures = [pool.submit(h.api, 'POST', '/risk/2001/review', review_body('concurrent'), a) for _ in range(2)]
         codes = sorted(f.result()['code'] for f in futures)
     h.check(codes == [200, 409] and int(sql("SELECT COUNT(*) FROM audit_log WHERE action='风险审核';").stdout.strip()) == before + 1, 'concurrent review succeeds once and audits once')
     details = sql("SELECT detail FROM audit_log WHERE action='风险审核';").stdout
     h.check('本次核实记录' not in details and 'private-' not in details, 'review operation logs contain IDs without private notes, reports or chat')
     request('PUT', '/admin/classes/103/students/10', {'expectedClassId': 101}, admin)
-    request('POST', '/risk/2000/review', {'reviewRemark': 'after move'}, a, 404)
+    request('POST', '/risk/2000/review', review_body('after move'), a, 404)
     h.check(2000 not in {r['id'] for r in request('GET', '/risk/list', token=a)} and 2000 in {r['id'] for r in request('GET', '/risk/list', token=b)}, 'transfer immediately changes risk ownership on subsequent requests')
     changed = request('GET', '/dashboard/overview', token=a)
     h.check((changed['studentCount'], changed['assessmentCount']) == (2, 1), 'transfer is reflected in subsequent teacher aggregate requests')
     request('PUT', '/admin/classes/102', {'className': '甲教师二班', 'teacherId': 3}, admin)
     request('GET', '/teacher/classes/102/students', token=a, code=404)
-    request('POST', '/risk/2001/review', {}, a, 404)
+    request('POST', '/risk/2001/review', review_body('after reassignment'), a, 404)
     h.check(request('GET', '/teacher/classes/102/students', token=b)['records'][0]['id'] == 11, 'class reassignment revokes previous teacher and grants current teacher access')
     request('DELETE', '/admin/classes/101/students/14', token=admin)
     h.check(request('GET', '/dashboard/overview', token=a)['studentCount'] == 0 and request('GET', '/risk/list', token=a) == [], 'removing last student leaves no stale teacher screening data')

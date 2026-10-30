@@ -1,4 +1,4 @@
-package com.sms.common.security;
+package com.sms.utils;
 
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;

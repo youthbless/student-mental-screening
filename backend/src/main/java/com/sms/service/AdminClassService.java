@@ -3,7 +3,10 @@ package com.sms.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sms.common.BizException;
+import com.sms.utils.PageParams;
+import com.sms.common.enums.Role;
 import com.sms.common.ResultCode;
+import com.sms.utils.SqlLike;
 import com.sms.dto.SchoolClassSaveRequest;
 import com.sms.entity.*;
 import com.sms.mapper.*;
@@ -14,7 +17,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.StringUtils;
 import java.time.LocalDateTime;
 import java.util.Objects;
 
@@ -31,19 +33,19 @@ public class AdminClassService {
     }
 
     public Page<SchoolClassVO> list(int page, int size, String keyword) {
-        validatePage(page, size);
+        PageParams.validate(page, size);
         return classes.selectClassPage(new Page<>(page, size), searchTerm(keyword));
     }
 
     public Page<ClassStudentVO> members(Long classId, int page, int size, String keyword) {
-        validatePage(page, size);
+        PageParams.validate(page, size);
         validateId(classId);
         if (classes.selectById(classId) == null) throw new BizException(ResultCode.NOT_FOUND);
         return students.selectStudentPage(new Page<>(page, size), classId, searchTerm(keyword), false);
     }
 
     public Page<ClassStudentVO> candidates(int page, int size, String keyword) {
-        validatePage(page, size);
+        PageParams.validate(page, size);
         return students.selectStudentPage(new Page<>(page, size), null, searchTerm(keyword), true);
     }
 
@@ -51,7 +53,7 @@ public class AdminClassService {
     public SchoolClass save(Long classId, SchoolClassSaveRequest request) {
         lockAdministrator();
         User teacher = lockedUser(request.getTeacherId());
-        if (!"COUNSELOR".equals(teacher.getRole()) || !Boolean.TRUE.equals(teacher.getEnabled())) {
+        if (!Role.COUNSELOR.matches(teacher.getRole()) || !Boolean.TRUE.equals(teacher.getEnabled())) {
             throw new BizException(400, "负责教师必须是启用的教师账号");
         }
         SchoolClass group = classId == null ? new SchoolClass() : lockedClass(classId);
@@ -94,7 +96,7 @@ public class AdminClassService {
     public void assign(Long classId, Long studentId, Long expectedClassId) {
         lockAdministrator();
         User student = lockedUser(studentId);
-        if (!"STUDENT".equals(student.getRole()) || !Boolean.TRUE.equals(student.getEnabled())) {
+        if (!Role.STUDENT.matches(student.getRole()) || !Boolean.TRUE.equals(student.getEnabled())) {
             throw new BizException(400, "只能分配启用的学生账号；停用学生可保留归属或从班级移出");
         }
         lockedClass(classId);
@@ -159,12 +161,7 @@ public class AdminClassService {
 
     private String searchTerm(String keyword) {
         if (keyword != null && keyword.length() > 80) throw new BizException(400, "搜索词最多 80 个字符");
-        return StringUtils.hasText(keyword) ? "%" + keyword.trim().replace("\\", "\\\\")
-                .replace("%", "\\%").replace("_", "\\_") + "%" : null;
-    }
-
-    private void validatePage(int page, int size) {
-        if (page < 1 || size < 1 || size > 50) throw new BizException(400, "页码须大于 0，每页 1–50 条");
+        return SqlLike.contains(keyword);
     }
 
     private void validateId(Long id) {

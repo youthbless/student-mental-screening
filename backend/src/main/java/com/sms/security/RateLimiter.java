@@ -3,22 +3,27 @@ package com.sms.security;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 简易内存令牌桶限流器。
+ * 简易进程内固定窗口限流器。
  * 针对聊天接口：每用户每分钟最多 20 次请求。
  * 针对注册接口：每 IP 每分钟最多 5 次请求。
+ * 针对登录接口：每直接连接地址每分钟最多 30 次请求。
  */
 public final class RateLimiter {
 
     private static final int MAX_REQUESTS_PER_MINUTE = 20;
     private static final int MAX_REGISTER_PER_MINUTE = 5;
+    private static final int MAX_LOGIN_PER_MINUTE = 30;
 
     // userId -> 最近一分钟的请求时间窗口
     private static final Map<Long, Window> windows = new ConcurrentHashMap<>();
+    private static final Map<Long, Window> knowledgeWindows = new ConcurrentHashMap<>();
 
     // IP -> 注册时间窗口
     private static final Map<String, Window> registerWindows = new ConcurrentHashMap<>();
+    private static final Map<String, Window> loginWindows = new ConcurrentHashMap<>();
 
     private RateLimiter() {
     }
@@ -42,6 +47,21 @@ public final class RateLimiter {
         return allowed;
     }
 
+    /** 知识问答使用独立额度，避免与陪伴聊天互相占用。 */
+    public static boolean tryAcquireKnowledge(Long userId) {
+        if (userId == null) return false;
+        LocalDateTime now = LocalDateTime.now();
+        AtomicBoolean allowed = new AtomicBoolean();
+        knowledgeWindows.compute(userId, (id, window) -> {
+            if (window == null || window.isExpired(now)) window = new Window(now);
+            else window.increment();
+            allowed.set(window.getCount() <= MAX_REQUESTS_PER_MINUTE);
+            return window;
+        });
+        knowledgeWindows.entrySet().removeIf(entry -> entry.getValue().isExpired(now));
+        return allowed.get();
+    }
+
     /**
      * 注册接口限流：每 IP 每分钟最多 5 次
      */
@@ -62,6 +82,21 @@ public final class RateLimiter {
         boolean allowed = current != null && current.getCount() <= MAX_REGISTER_PER_MINUTE;
         cleanUpRegisterExpired();
         return allowed;
+    }
+
+    /** 登录按连接地址限制全部尝试，原子计数，避免并发请求超出额度。 */
+    public static boolean tryAcquireLogin(String ip) {
+        if (ip == null || ip.isBlank()) return false;
+        LocalDateTime now = LocalDateTime.now();
+        AtomicBoolean allowed = new AtomicBoolean();
+        loginWindows.compute(ip, (key, window) -> {
+            if (window == null || window.isExpired(now)) window = new Window(now);
+            else window.increment();
+            allowed.set(window.getCount() <= MAX_LOGIN_PER_MINUTE);
+            return window;
+        });
+        loginWindows.entrySet().removeIf(entry -> entry.getValue().isExpired(now));
+        return allowed.get();
     }
 
     private static void cleanUpExpired() {

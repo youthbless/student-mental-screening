@@ -41,7 +41,11 @@ public class AuthController {
     @PostMapping("/login")
     @AuditLogAnnotation(action = "用户登录")
     public Result<LoginResponse> login(@Valid @RequestBody LoginRequest req,
+                                        HttpServletRequest request,
                                         HttpServletResponse response) {
+        if (!RateLimiter.tryAcquireLogin(request.getRemoteAddr())) {
+            return Result.fail(ResultCode.RATE_LIMITED);
+        }
         LoginResponse loginResp = authService.login(req);
         setAuthCookie(response, loginResp.getToken());
         return Result.success(loginResp);
@@ -52,9 +56,9 @@ public class AuthController {
     public Result<LoginResponse> register(@Valid @RequestBody RegisterRequest req,
                                            HttpServletRequest request,
                                            HttpServletResponse response) {
-        // IP 限流防刷
-        String ip = getClientIp(request);
-        if (!RateLimiter.tryAcquireRegister(ip)) {
+        // 默认只信任直接连接方；代理转发头可由客户端伪造。
+        String ip = request.getRemoteAddr();
+        if (ip == null || ip.isBlank() || !RateLimiter.tryAcquireRegister(ip)) {
             return Result.fail(ResultCode.RATE_LIMITED);
         }
 
@@ -91,18 +95,4 @@ public class AuthController {
         response.addCookie(cookie);
     }
 
-    private String getClientIp(HttpServletRequest request) {
-        String ip = request.getHeader("X-Forwarded-For");
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("X-Real-IP");
-        }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getRemoteAddr();
-        }
-        // 多级代理取第一个
-        if (ip != null && ip.contains(",")) {
-            ip = ip.split(",")[0].trim();
-        }
-        return ip;
-    }
 }

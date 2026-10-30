@@ -10,6 +10,7 @@ import com.sms.dto.ScaleSubmitRequest;
 import com.sms.entity.*;
 import com.sms.mapper.*;
 import com.sms.service.llm.FallbackTemplates;
+import com.sms.service.llm.AnalysisResult;
 import com.sms.service.llm.LlmService;
 import com.sms.vo.AssessmentVO;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -18,6 +19,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.Collections;
@@ -41,9 +45,20 @@ class ScaleServiceTest {
 
     @BeforeAll
     static void initTables() {
-        for (Class<?> type : List.of(ScaleRecord.class, User.class, RiskRecord.class)) {
+        for (Class<?> type : List.of(ScaleRecord.class, User.class, RiskRecord.class, Assessment.class)) {
             TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), type);
         }
+    }
+
+    /** 单测不启 Spring 事务：透传执行 callback，隔离级别由 Service 构造时设置、不影响本测试。 */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static TransactionTemplate passthroughTransactionTemplate() {
+        return new TransactionTemplate(mock(org.springframework.transaction.PlatformTransactionManager.class)) {
+            @Override
+            public Object execute(TransactionCallback action) {
+                return action.doInTransaction(null);
+            }
+        };
     }
 
     @BeforeEach
@@ -60,7 +75,7 @@ class ScaleServiceTest {
         intake.setDuration("NOT_PROVIDED"); intake.setImpact("NOT_PROVIDED"); intake.setHelpSeeking("NOT_PROVIDED");
         lenient().when(intakes.requireSaved(7L,BATCH)).thenReturn(intake);
         service = new ScaleService(scales, assessments, risks, consent,
-                new RiskEngine(), llm, users, tasks, intakes);
+                new RiskEngine(), llm, users, tasks, intakes, passthroughTransactionTemplate());
         User student = new User(); student.setRole("STUDENT");
         lenient().when(users.selectOne(any())).thenReturn(student);
         lenient().when(scales.selectList(any())).thenReturn(List.of());
@@ -74,6 +89,23 @@ class ScaleServiceTest {
         });
         lenient().when(llm.analyze(anyString(), anyInt(), anyString()))
                 .thenAnswer(inv -> FallbackTemplates.analyzeFallback(inv.getArgument(0), inv.getArgument(1)));
+    }
+
+    @Test
+    void failedAiUpdateReturnsTheAlreadySavedFallbackReport() {
+        AnalysisResult generated = new AnalysisResult();
+        generated.setSummary("模型摘要");
+        generated.setSuggestion("模型建议");
+        when(llm.analyze(anyString(), anyInt(), anyString())).thenReturn(generated);
+        when(assessments.update(any())).thenThrow(new DataAccessResourceFailureException("database unavailable"));
+
+        AssessmentVO result = service.submit(7L, request("PHQ9", Collections.nCopies(9, 0)));
+
+        var fallback = FallbackTemplates.analyzeFallback("PHQ-9", 0);
+        assertEquals(fallback.getSummary(), result.getAiSummary());
+        assertEquals(fallback.getSuggestion(), result.getAiSuggestion());
+        verify(scales).insert(any(ScaleRecord.class));
+        verify(assessments).insert(any(Assessment.class));
     }
 
     @Test

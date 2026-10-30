@@ -114,10 +114,14 @@ def main():
         wait_for(lambda: mysql("SELECT 1", False).returncode == 0, mysql_server, "隔离 MySQL")
 
         schema = (ROOT / "backend/src/main/resources/db/schema.sql").read_text(encoding="utf-8")
-        old_schema = "\n".join(line for line in schema.splitlines()
+        # 只退回账号表；后续知识／资源表也有 enabled，不能全文件删除同名字段。
+        user_start = schema.index("CREATE TABLE IF NOT EXISTS sys_user")
+        user_end = schema.index(";", user_start) + 1
+        old_user = "\n".join(line for line in schema[user_start:user_end].splitlines()
                                if not any(marker in line for marker in ("    enabled ", "    token_version ", "uk_user_student_no")))
-        old_schema = old_schema.replace("    created_at  DATETIME     DEFAULT CURRENT_TIMESTAMP,",
+        old_user = old_user.replace("    created_at  DATETIME     DEFAULT CURRENT_TIMESTAMP,",
                                         "    created_at  DATETIME     DEFAULT CURRENT_TIMESTAMP", 1)
+        old_schema = schema[:user_start] + old_user + schema[user_end:]
         db(old_schema)
         password_hash = bcrypt.hashpw(b"TestAdminPass123!", bcrypt.gensalt()).decode()
         db("USE student_mental; INSERT INTO sys_user(id,username,password,real_name,role,student_no) "

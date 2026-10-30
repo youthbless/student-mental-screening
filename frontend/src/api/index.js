@@ -37,6 +37,10 @@ export const sendChat = (data) => request.post('/chat/send', data)
 export const getChatHistory = (page, size, beforeId) => request.get('/chat/history', { params: { page, size, beforeId } })
 export const clearChatHistory = () => request.delete('/chat/history')
 
+// 学生知识查询（S05）
+export const searchKnowledge = (keyword, limit = 10) => request.get('/knowledge/search', { params: { keyword, limit } })
+export const askKnowledge = (content) => request.post('/knowledge/ask', { content })
+
 // 管理看板
 export const getDashboard = () => request.get('/dashboard/overview')
 
@@ -75,3 +79,15 @@ export const updateAdminKnowledge = (id, data) => request.put(`/admin/knowledge/
 export const recordKnowledgeReview = (id, data) => request.post(`/admin/knowledge/${id}/review`, data)
 export const setKnowledgeStatus = (id, data) => request.put(`/admin/knowledge/${id}/status`, data)
 export const getKnowledgeVersions = (id, params) => request.get(`/admin/knowledge/${id}/versions`, { params })
+
+// 求助资源：学生只读入口不依赖筛查同意。
+export const getAdminResources = (params) => request.get('/admin/resources', { params })
+export const getAdminResource = (id) => request.get(`/admin/resources/${id}`)
+export const createAdminResource = (data) => request.post('/admin/resources', data)
+export const updateAdminResource = (id, data) => request.put(`/admin/resources/${id}`, data)
+export const setResourceStatus = (id, data) => request.put(`/admin/resources/${id}/status`, data)
+export const getStudentResources = (params) => request.get('/student/resources', { params })
+
+// 管理员只读日志，不开放原始详情、教师筛查日志或 IP。
+export const getAdminAuditLogs = (params) => request.get('/admin/audit-logs', { params })
+export const getAdminAuditActions = () => request.get('/admin/audit-logs/actions')

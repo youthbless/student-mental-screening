@@ -41,7 +41,7 @@
     <el-dialog v-model="editorVisible" :title="editingId ? '修订知识内容' : '新增知识内容'" width="760px" :close-on-click-modal="false" :show-close="!busy" :close-on-press-escape="!busy">
       <el-alert v-if="editingId" type="warning" title="保存会生成新版本并自动停用。旧版本和审核保留，新版需要重新登记审核依据。" :closable="false" />
       <el-alert v-if="editorError" type="error" :title="editorError" :closable="false" />
-      <el-form ref="editorRef" :model="form" :rules="contentRules" label-position="top" @submit.prevent="saveContent">
+      <el-form ref="editorRef" :model="form" :rules="contentRules" :disabled="busy" label-position="top" @submit.prevent="saveContent">
         <div class="two-columns"><el-form-item label="标题" prop="title"><el-input v-model="form.title" maxlength="120" /></el-form-item><el-form-item label="类别" prop="category"><el-input v-model="form.category" maxlength="80" placeholder="依专业审核资料填写" /></el-form-item></div>
         <el-form-item label="常见表现" prop="manifestations"><el-input v-model="form.manifestations" type="textarea" :rows="4" maxlength="5000" show-word-limit /></el-form-item>
         <el-form-item label="专业评估说明" prop="assessmentGuide"><el-input v-model="form.assessmentGuide" type="textarea" :rows="4" maxlength="5000" show-word-limit /></el-form-item>
@@ -55,12 +55,12 @@
     <el-dialog v-model="reviewVisible" title="登记本版本专业审核" width="580px" :close-on-click-modal="false" :show-close="!busy" :close-on-press-escape="!busy">
       <p v-if="reviewTarget" class="hint">{{ reviewTarget.title }} · v{{ reviewTarget.currentVersion }}。请根据该版本的真实审核资料填写。</p>
       <el-alert v-if="reviewError" type="error" :title="reviewError" :closable="false" />
-      <el-form ref="reviewRef" :model="reviewForm" :rules="reviewRules" label-position="top" @submit.prevent="saveReview">
+      <el-form ref="reviewRef" :model="reviewForm" :rules="reviewRules" :disabled="busy" label-position="top" @submit.prevent="saveReview">
         <el-form-item label="专业审核人" prop="reviewerName"><el-input v-model="reviewForm.reviewerName" maxlength="80" placeholder="外部专业审核人，不自动使用管理员姓名" /></el-form-item>
         <el-form-item label="审核日期" prop="reviewedOn"><el-date-picker v-model="reviewForm.reviewedOn" type="date" value-format="YYYY-MM-DD" :disabled-date="futureDate" style="width:100%" /></el-form-item>
         <el-form-item label="审核依据" prop="reviewEvidence"><el-input v-model="reviewForm.reviewEvidence" type="textarea" :rows="3" maxlength="500" show-word-limit placeholder="审核资料网址或文件编号，勿填写密码或学生个人信息" /></el-form-item>
       </el-form>
-      <el-checkbox v-model="reviewConfirmed">我已核对审核资料与上述内容版本一致</el-checkbox>
+      <el-checkbox v-model="reviewConfirmed" :disabled="busy">我已核对审核资料与上述内容版本一致</el-checkbox>
       <template #footer><el-button :disabled="busy" @click="reviewVisible=false">取消</el-button><el-button type="primary" :loading="busy" :disabled="!reviewConfirmed" @click="saveReview">登记审核依据</el-button></template>
     </el-dialog>
 

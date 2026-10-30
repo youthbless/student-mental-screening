@@ -8,6 +8,40 @@ import * as vue from 'vue'
 import * as screening from '../src/utils/screening.js'
 import { createPinia, defineStore } from 'pinia'
 
+test('HTTP 错误状态展示后端消息，401 触发会话清理，网络故障仍提示网络异常', async () => {
+  const messages = []
+  let unauthorized = 0
+  let onError
+  const client = { interceptors: { request: { use() {} }, response: { use(_ok, error) { onError = error } } } }
+  const context = vm.createContext({ sessionStorage: storage() })
+  const source = await readFile(new URL('../src/utils/request.js', import.meta.url), 'utf8')
+  const module = new vm.SourceTextModule(source, { context })
+  await module.link((name) => {
+    const exports = name === 'axios' ? { default: { create: () => client } }
+      : name === 'element-plus' ? { ElMessage: { error: (message) => messages.push(message) } }
+        : name === '@/utils/authSession' ? { handleUnauthorized: () => { unauthorized++ } }
+          : {}
+    return new vm.SyntheticModule(Object.keys(exports), function () {
+      for (const [key, value] of Object.entries(exports)) this.setExport(key, value)
+    }, { context })
+  })
+  await module.evaluate()
+  await assert.rejects(onError({ response: { status: 503 } }))
+  await assert.rejects(onError({}))
+  assert.deepEqual(messages, ['服务暂不可用，请稍后重试', '网络异常，请稍后重试'])
+  await assert.rejects(onError({ response: { status: 401, data: { code: 401, message: '未登录或登录已过期' } } }))
+  assert.equal(unauthorized, 1, 'HTTP 401 应触发会话清理')
+  assert.equal(messages[2], '未登录或登录已过期', 'HTTP 401 应展示后端消息')
+  await assert.rejects(onError({ response: { status: 400, data: { code: 400, message: '页码须大于 0，每页 1–50 条' } } }))
+  assert.equal(unauthorized, 1, 'HTTP 400 不应触发登出')
+  assert.equal(messages[3], '页码须大于 0，每页 1–50 条', '业务校验消息应原样展示')
+  const conflict = { message: 'Request failed with status code 409', response: { status: 409, data: { message: '资源或启用状态已变化，请保留草稿并重新读取核对' } } }
+  await assert.rejects(onError(conflict), error => error === conflict && error.message === '资源或启用状态已变化，请保留草稿并重新读取核对')
+  assert.equal(messages[4], conflict.message)
+  const network = { message: 'Network Error' }
+  await assert.rejects(onError(network), error => error === network && error.message === '网络异常，请稍后重试')
+})
+
 function storage(initial = {}) {
   const items = new Map(Object.entries(initial))
   return {
@@ -34,16 +68,26 @@ async function loadScript(path, options = {}) {
   const sessionStorage = options.storage ?? storage()
   const apiNames = ['login', 'register', 'logout', 'getMe', 'getConsent', 'agreeConsent', 'withdrawConsent',
     'getAssessments', 'getLatestAssessment', 'getAssessment', 'getScaleQuestions', 'submitScale',
-    'getScreeningBatch', 'getChatHistory', 'sendChat', 'clearChatHistory',
+    'getScreeningBatch', 'getChatHistory', 'sendChat', 'clearChatHistory', 'askKnowledge', 'searchKnowledge',
     'getAdminUsers', 'createAdminUser', 'setAdminUserRole', 'setAdminUserStatus', 'resetAdminUserPassword',
     'getAdminClasses', 'createAdminClass', 'updateAdminClass', 'deleteAdminClass', 'getClassStudents',
     'getClassCandidates', 'assignClassStudent', 'removeClassStudent', 'getTeacherClasses', 'getTeacherStudents',
     'getRiskList', 'getRiskPage', 'getRiskEvidence', 'reviewRisk', 'getDashboard', 'getTeacherTasks', 'getTeacherTaskResults', 'getTeacherTaskStatistics', 'publishScreeningTask', 'getStudentTasks', 'getStudentTask', 'getScreeningIntake', 'saveScreeningIntake', 'setScreeningSharing',
-    'getAdminKnowledge', 'getAdminKnowledgeDetail', 'createAdminKnowledge', 'updateAdminKnowledge', 'recordKnowledgeReview', 'setKnowledgeStatus', 'getKnowledgeVersions']
+    'getAdminKnowledge', 'getAdminKnowledgeDetail', 'createAdminKnowledge', 'updateAdminKnowledge', 'recordKnowledgeReview', 'setKnowledgeStatus', 'getKnowledgeVersions',
+    'getAdminResources', 'getAdminResource', 'createAdminResource', 'updateAdminResource', 'setResourceStatus', 'getStudentResources',
+    'getAdminAuditLogs', 'getAdminAuditActions']
   const api = Object.fromEntries(apiNames.map((name) => [name, async () => { throw new Error('未配置的 API: ' + name) }]))
   Object.assign(api, options.api)
   const router = { push: async (path) => navigations.push(path), replace: async (path) => navigations.push(path) }
   router.beforeEach = (callback) => { router.guard = callback }
+  let cachedUser = null
+  const authSessionStub = {
+    getCachedUser: () => cachedUser,
+    setCachedUser: (user) => { cachedUser = user },
+    clearAuthCache: options.clearAuthCache ?? (() => { cachedUser = null }),
+    setLoginRedirect() {},
+    handleUnauthorized: () => { cachedUser = null }
+  }
   const modules = {
     vue: { ...vue, onMounted: (callback) => mounted.push(callback), onBeforeUnmount: (callback) => unmounted.push(callback) },
     'vue-router': { useRouter: () => router, useRoute: () => options.route ?? { path: '/student/tasks/42/scale', params: { taskId: '42' } },
@@ -52,7 +96,7 @@ async function loadScript(path, options = {}) {
     echarts: { init: () => ({ setOption() {}, dispose() {}, resize() {} }) },
     '@/api': api,
     '@/utils/screening': screening,
-    '@/router': { clearAuthCache: options.clearAuthCache ?? (() => {}) },
+    '@/utils/authSession': authSessionStub,
     '@/store/user': { useUserStore: () => options.userStore ?? { role: 'STUDENT' } },
     pinia: { defineStore },
     'element-plus': {
@@ -79,6 +123,102 @@ async function loadScript(path, options = {}) {
   return { bindings, navigations, storage: sessionStorage, mount: async () => Promise.all(mounted.map((callback) => callback())),
     unmount: () => unmounted.forEach((callback) => callback()) }
 }
+
+test('日志查询清除旧行，失败后不继续显示旧摘要',async()=>{
+  const pending=deferred(),{bindings:ui}=await loadScript('views/admin/AuditLogs.vue',{api:{getAdminAuditLogs:()=>pending.promise}})
+  ui.logs.value=[{id:1}];ui.total.value=1;const read=ui.loadLogs();assert.equal(ui.logs.value.length,0);assert.equal(ui.total.value,0)
+  pending.reject(new Error('测试故障'));await read;assert.equal(ui.queryError.value,'测试故障');assert.equal(ui.logs.value.length,0);assert.equal(ui.loading.value,false)
+})
+
+test('日志筛选保留大整数 ID 字符串，拒绝非法 ID 和反向日期',async()=>{
+  const sent=[],{bindings:ui}=await loadScript('views/admin/AuditLogs.vue',{api:{getAdminAuditLogs:async p=>{sent.push(p);return {records:[],total:0,current:1}}}})
+  ui.filters.operatorId='9223372036854775807';ui.filters.operatorKeyword='  虚构  ';await ui.loadLogs()
+  assert.equal(sent[0].operatorId,'9223372036854775807');assert.equal(sent[0].operatorKeyword,'虚构')
+  for(const id of ['0','-1','1.5','9223372036854775808','1e3']){ui.filters.operatorId=id;await ui.loadLogs();assert.match(ui.queryError.value,/ID/)}
+  ui.filters.operatorId='';ui.filters.startDate='2026-10-24';ui.filters.endDate='2026-10-23';await ui.loadLogs();assert.match(ui.queryError.value,/开始日期/);assert.equal(sent.length,1)
+})
+
+test('日志翻页迟到响应及卸载后的响应不能回填',async()=>{
+  const first=deferred(),second=deferred(),h=await loadScript('views/admin/AuditLogs.vue',{api:{getAdminAuditLogs:p=>p.page===1?first.promise:second.promise}}),ui=h.bindings
+  const a=ui.loadLogs(1),b=ui.loadLogs(2);second.resolve({records:[{id:2}],total:15,current:2});await b;first.resolve({records:[{id:1}],total:15,current:1});await a
+  assert.equal(ui.logs.value[0].id,2);assert.equal(ui.page.value,2)
+  const late=deferred(),other=await loadScript('views/admin/AuditLogs.vue',{api:{getAdminAuditLogs:()=>late.promise}});const read=other.bindings.loadLogs();other.unmount()
+  late.resolve({records:[{id:3}],total:1,current:1});await read;assert.equal(other.bindings.logs.value.length,0)
+})
+
+test('日志类型加载失败不阻断列表，可独立重试',async()=>{
+  let fails=true;const h=await loadScript('views/admin/AuditLogs.vue',{api:{getAdminAuditActions:async()=>{if(fails)throw new Error('故障');return ['用户登录']},getAdminAuditLogs:async()=>({records:[{id:2}],total:1,current:1})}})
+  await h.mount();assert.equal(h.bindings.actionsError.value,true);assert.equal(h.bindings.logs.value[0].id,2)
+  fails=false;await h.bindings.loadActions();assert.equal(h.bindings.actionsError.value,false);assert.equal(h.bindings.actions.value[0],'用户登录')
+})
+
+test('日志重置回到第一页，末页消失回退到有效页',async()=>{
+  const sent=[],{bindings:ui}=await loadScript('views/admin/AuditLogs.vue',{api:{getAdminAuditLogs:async p=>{sent.push(p);return {records:[],total:0,current:p.page}}}})
+  await ui.loadLogs(3);assert.equal(sent.map(p=>p.page).join(','),'3,1');assert.equal(ui.page.value,1)
+  ui.filters.action='用户登录';ui.filters.operatorId='7';await ui.resetFilters();assert.equal(ui.filters.action,'');assert.equal(sent.at(-1).operatorId,undefined);assert.equal(sent.at(-1).page,1)
+})
+
+test('日志显示区分未知和已不存在身份，不显示原始详情或 IP',async()=>{
+  const {bindings:ui}=await loadScript('views/admin/AuditLogs.vue')
+  assert.equal(ui.operatorText({userId:null,operatorExists:false}),'操作者未记录');assert.equal(ui.operatorText({userId:9,operatorExists:false}),'账号已不存在')
+  assert.match(ui.operatorText({userId:1,operatorExists:true,operatorUsername:'admin',operatorRealName:'虚构管理员'}),/虚构管理员/)
+  assert.equal(ui.summaryText({targetType:'RESOURCE',targetId:'7',revision:'2',enabled:false,detail:'PRIVATE',ip:'PRIVATE'}),'资源 ID：7；修订号：2；停用')
+  assert.match(ui.summaryText({targetType:'AUTH',detail:'PRIVATE'}),/认证记录/);assert.match(ui.summaryText({targetType:'CLASS',targetId:null}),/未提供/)
+  const source=await readFile(new URL('../src/views/admin/AuditLogs.vue',import.meta.url),'utf8');assert.equal(source.includes('v-html'),false);assert.equal(source.includes('row.detail'),false);assert.equal(source.includes('row.ip'),false)
+})
+
+test('求助目录刷新先清除旧联系方式，失败时不显示旧资源或空目录',async()=>{
+  const pending=deferred(),{bindings:ui}=await loadScript('views/student/Crisis.vue',{api:{getStudentResources:()=>pending.promise}})
+  ui.resources.value=[{id:1,contact:'旧渠道'}];const request=ui.loadResources();assert.equal(ui.resources.value.length,0)
+  pending.reject(new Error('失败'));await request;assert.equal(ui.loadError.value,true);assert.equal(ui.resources.value.length,0);assert.equal(ui.loading.value,false)
+})
+
+test('求助目录翻页迟到响应及卸载后响应不能回填',async()=>{
+  const first=deferred(),second=deferred(),h=await loadScript('views/student/Crisis.vue',{api:{getStudentResources:p=>p.page===1?first.promise:second.promise}}),ui=h.bindings
+  const a=ui.loadResources(1),b=ui.loadResources(2);second.resolve({records:[{id:2}],total:12,current:2});await b;first.resolve({records:[{id:1}],total:12,current:1});await a
+  assert.equal(ui.resources.value[0].id,2);assert.equal(ui.page.value,2)
+  const late=deferred(),other=await loadScript('views/student/Crisis.vue',{api:{getStudentResources:()=>late.promise}})
+  const read=other.bindings.loadResources();other.unmount();late.resolve({records:[{id:3}],total:1,current:1});await read;assert.equal(other.bindings.resources.value.length,0)
+})
+
+test('空目录与错误分开，停用后末页消失会回到有效页，固定紧急提示独立存在',async()=>{
+  const sent=[],{bindings:ui}=await loadScript('views/student/Crisis.vue',{api:{getStudentResources:async p=>{sent.push(p.page);return {records:[],total:0,current:p.page}}}})
+  await ui.loadResources(2);assert.equal(sent.join(','),'2,1');assert.equal(ui.page.value,1);assert.equal(ui.loadError.value,false)
+  const source=await readFile(new URL('../src/views/student/Crisis.vue',import.meta.url),'utf8')
+  assert.match(source,/title="紧急情况"/);assert.equal(source.includes('v-html'),false);assert.equal(source.includes('const resources = ['),false)
+})
+
+test('管理员切换资源详情或关闭后旧响应不覆盖当前资源',async()=>{
+  const first=deferred(),second=deferred(),{bindings:ui}=await loadScript('views/admin/Resources.vue',{api:{getAdminResource:id=>id===1?first.promise:second.promise}})
+  const a=ui.openDetail(1),b=ui.openDetail(2);second.resolve({id:2,revision:8});await b;first.resolve({id:1,revision:2});await a;assert.equal(ui.detail.value.id,2)
+  ui.closeDetail();assert.equal(ui.detail.value,null)
+})
+
+test('资源编辑冲突保留草稿和打开时修订号，不自动启用',async()=>{
+  let sent;const {bindings:ui}=await loadScript('views/admin/Resources.vue',{api:{updateAdminResource:async(id,body)=>{sent=body;throw new Error('资源已变化')}}})
+  ui.detail.value={id:4,revision:6,resourceName:'资源',contact:'原渠道',description:'说明'};ui.openEdit();ui.form.contact='草稿渠道';ui.editorRef.value={validate:async()=>true}
+  await ui.saveResource();assert.equal(sent.expectedRevision,6);assert.equal(ui.form.contact,'草稿渠道');assert.equal(ui.editorVisible.value,true);assert.match(ui.editorError.value,/资源已变化/)
+})
+
+test('资源启用需核对确认，版本冲突保留依据和原版本',async()=>{
+  let calls=0,sent;const {bindings:ui}=await loadScript('views/admin/Resources.vue',{api:{setResourceStatus:async(id,body)=>{calls++;sent=body;throw new Error('版本冲突')}}})
+  ui.detail.value={id:4,revision:5,enabled:false};ui.openEnable();ui.enableRef.value={validate:async()=>true};ui.enableForm.verificationBasis='虚构核对依据';ui.enableForm.verifiedOn='2026-10-23'
+  await ui.enableResource();assert.equal(calls,0);ui.enableConfirmed.value=true;await ui.enableResource()
+  assert.equal(sent.expectedRevision,5);assert.equal(sent.enabled,true);assert.equal(ui.enableForm.verificationBasis,'虚构核对依据');assert.equal(ui.enableVisible.value,true);assert.match(ui.enableError.value,/版本冲突/)
+})
+
+test('保存资源时禁止重复提交，成功采用服务端停用状态',async()=>{
+  let calls=0;const pending=deferred(),{bindings:ui}=await loadScript('views/admin/Resources.vue',{api:{createAdminResource:()=>{calls++;return pending.promise},getAdminResources:async()=>({records:[],total:0,current:1})}})
+  ui.openCreate();ui.editorRef.value={validate:async()=>true};const first=ui.saveResource();await Promise.resolve();await ui.saveResource()
+  pending.resolve({id:5,revision:0,enabled:false});await first;assert.equal(calls,1);assert.equal(ui.detail.value.enabled,false);assert.equal(ui.editorVisible.value,false)
+})
+
+test('取消停用不调用接口，再次启用必须重新输入核对依据',async()=>{
+  let calls=0;const {bindings:ui}=await loadScript('views/admin/Resources.vue',{confirm:async()=>{throw 'cancel'},api:{setResourceStatus:async()=>{calls++}}})
+  ui.detail.value={id:4,revision:5,enabled:true};await ui.disableResource();assert.equal(calls,0);assert.equal(ui.detail.value.enabled,true)
+  ui.detail.value.enabled=false;ui.enableForm.verificationBasis='上次依据';ui.enableForm.verifiedOn='2026-10-22';ui.enableConfirmed.value=true;ui.openEnable()
+  assert.equal(ui.enableForm.verificationBasis,'');assert.equal(ui.enableForm.verifiedOn,'');assert.equal(ui.enableConfirmed.value,false)
+})
 
 test('知识详情切换或关闭后迟到响应不回填旧版本',async()=>{
   const one=deferred(),two=deferred()
@@ -782,6 +922,90 @@ test('聊天加载更早记录使用ID游标并正确前置，新发送消息仍
   assert.deepEqual(messages.slice(0, 40).map((message) => message.id), Array.from({ length: 40 }, (_, i) => 22 + i))
   assert.equal(messages[40].content, '新的提问')
   assert.equal(messages[41].content, '新的回复')
+})
+
+test('知识问答展示回答与已审核来源，且不写入陪伴聊天记录', async () => {
+  const asked = []
+  const harness = await loadScript('views/student/Chat.vue', { api: {
+    getChatHistory: async () => [],
+    askKnowledge: async (content) => {
+      asked.push(content)
+      return {
+        answer: '焦虑是常见反应，与临床焦虑不同。',
+        sources: [{
+          articleId: 3, version: 2, title: '焦虑障碍', category: '焦虑',
+          manifestations: '持续紧张', assessmentGuide: '由专业人员评估', applicability: '成人',
+          sourceName: '虚构来源', sourceUrl: 'https://example.org/ref', reviewerName: '审核人', reviewedOn: '2026-10-20'
+        }],
+        crisis: false, insufficient: false, degraded: false
+      }
+    }
+  } })
+  await harness.mount()
+  harness.bindings.knowledgeInput.value = '焦虑和普通紧张有什么区别？'
+  await harness.bindings.onAsk()
+  assert.deepEqual(asked, ['焦虑和普通紧张有什么区别？'])
+  const list = Array.from(harness.bindings.knowledgeMessages.value)
+  assert.equal(list.length, 2)
+  assert.equal(list[0].content, '焦虑和普通紧张有什么区别？')
+  assert.equal(list[1].answer, '焦虑是常见反应，与临床焦虑不同。')
+  assert.equal(list[1].sources[0].articleId, 3)
+  assert.equal(list[1].degraded, false)
+  assert.equal(harness.bindings.messages.value.length, 0)
+})
+
+test('危机提示不带来源并可跳转危机资源页', async () => {
+  const harness = await loadScript('views/student/Chat.vue', { api: {
+    getChatHistory: async () => [],
+    askKnowledge: async () => ({
+      answer: '请立即联系身边信任的人，拨打 12356 或 110/120。',
+      sources: [], crisis: true, insufficient: false, degraded: false
+    })
+  } })
+  await harness.mount()
+  harness.bindings.knowledgeInput.value = '我不想活了'
+  await harness.bindings.onAsk()
+  const reply = Array.from(harness.bindings.knowledgeMessages.value)[1]
+  assert.equal(reply.crisis, true)
+  assert.equal(reply.sources.length, 0)
+  harness.bindings.goCrisis()
+  assert.deepEqual(harness.navigations, ['/student/crisis'])
+})
+
+test('知识问答完成后可清空记录，发送中不重复请求', async () => {
+  const pending = deferred()
+  let calls = 0
+  const harness = await loadScript('views/student/Chat.vue', { api: {
+    getChatHistory: async () => [],
+    askKnowledge: async () => { calls++; return pending.promise }
+  } })
+  await harness.mount()
+  harness.bindings.knowledgeInput.value = '常见的心理困扰有哪些表现？'
+  const ask = harness.bindings.onAsk()
+  harness.bindings.knowledgeInput.value = '另一条问题'
+  await harness.bindings.onAsk()
+  pending.resolve({ answer: '迟到回答', sources: [], crisis: false, insufficient: false, degraded: false })
+  await ask
+  assert.equal(calls, 1)
+  assert.equal(harness.bindings.knowledgeMessages.value.length, 2)
+  harness.bindings.clearKnowledge()
+  assert.equal(harness.bindings.knowledgeMessages.value.length, 0)
+  assert.equal(harness.bindings.knowledgeSending.value, false)
+})
+
+test('知识问答请求失败时给出兜底提示，不伪造来源', async () => {
+  const harness = await loadScript('views/student/Chat.vue', { api: {
+    getChatHistory: async () => [],
+    askKnowledge: async () => { throw new Error('503') }
+  } })
+  await harness.mount()
+  harness.bindings.knowledgeInput.value = '专业人员怎样评估抑郁？'
+  await harness.bindings.onAsk()
+  const reply = Array.from(harness.bindings.knowledgeMessages.value)[1]
+  assert.match(reply.answer, /请求失败/)
+  assert.equal(reply.sources.length, 0)
+  assert.equal(reply.insufficient, false)
+  assert.equal(harness.bindings.knowledgeSending.value, false)
 })
 
 test('知情同意撤回成功后更新状态，失败则保留已同意状态', async () => {

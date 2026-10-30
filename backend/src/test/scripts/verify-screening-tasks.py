@@ -39,6 +39,8 @@ def setup():
     h.db(schema.replace('student_mental','task_fresh'))
     shape="SELECT table_name,column_name,column_type,is_nullable,column_key FROM information_schema.columns WHERE table_schema='%s' AND table_name IN ('screening_task','screening_task_student') ORDER BY table_name,ordinal_position;"
     h.check(h.db(shape%'student_mental').stdout==h.db(shape%'task_fresh').stdout,'fresh and migrated task schemas agree')
+    # 后续报告模块要求先保存补充信息；完成任务迁移核对后补齐当前应用的前置结构。
+    h.db((h.ROOT/'backend/src/main/resources/db/migrations/20261016_screening_report.sql').read_text(encoding='utf-8'))
 
 def publish(token,class_id=101,title='期中筛查',deadline=None,code=200):
     return request('POST','/teacher/tasks',{'classId':class_id,'title':title,'deadline':deadline or (datetime.now()+timedelta(days=1)).strftime('%Y-%m-%d %H:%M:%S')},token,code)
@@ -87,6 +89,7 @@ def verify():
     request('PUT','/admin/classes/102/students/10',{'expectedClassId':101},admin)
     h.check(request('GET','/student/tasks',token=later)['total']==0,'joining a class after publication does not grant its older tasks')
     h.check(request('GET',f'/student/tasks/{first}',token=student)['batchId']==batch,'moving class preserves the published assignment and personal round')
+    request('PUT',f'/student/tasks/{first}/intake',{'adultConfirmed':True,'shareSummary':False},student)
     partial=submit(student,batch)
     h.check(not partial['batchComplete'] and len(partial['sources'])==1,'first scale creates an explicitly incomplete report')
     row=request('GET','/teacher/tasks',token=a)['records'][0]
@@ -113,12 +116,14 @@ def verify():
     h.check(sql('SELECT COUNT(*) FROM screening_task; SELECT COUNT(*) FROM screening_task_student;').stdout==before,'audit failure rolls back both task and roster snapshot')
     second=publish(a,title='并发完成验收')
     second_batch=request('GET',f'/student/tasks/{second}',token=other)['batchId']
+    request('PUT',f'/student/tasks/{second}/intake',{'adultConfirmed':True,'shareSummary':False},other)
     with ThreadPoolExecutor(max_workers=2) as pool:
         results=list(pool.map(lambda kind:submit(other,second_batch,kind),('PHQ9','GAD7')))
     h.check(sorted(r['batchComplete'] for r in results)==[False,True],'parallel submissions serialize into one partial then one complete report')
     h.check(sql(f"SELECT COUNT(*) FROM scale_record WHERE user_id=11 AND batch_id='{second_batch}';").stdout.strip()=='2','parallel two-scale submission persists exactly one record of each type')
     third=publish(a,title='等待账号锁后截止验收')
     third_batch=request('GET',f'/student/tasks/{third}',token=other)['batchId']
+    request('PUT',f'/student/tasks/{third}/intake',{'adultConfirmed':True,'shareSummary':False},other)
     with ThreadPoolExecutor(max_workers=2) as pool:
         blocker=pool.submit(sql,"START TRANSACTION; SELECT id FROM sys_user WHERE id=11 FOR UPDATE; SELECT GET_LOCK('task_deadline_marker',0); SELECT SLEEP(3); COMMIT; SELECT RELEASE_LOCK('task_deadline_marker');")
         for _ in range(30):

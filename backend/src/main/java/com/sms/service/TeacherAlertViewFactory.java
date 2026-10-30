@@ -1,6 +1,6 @@
 package com.sms.service;
 
-import com.sms.common.DesensitizeUtil;
+import com.sms.utils.DesensitizeUtil;
 import com.sms.mapper.projection.RiskEvidenceRow;
 import com.sms.vo.RiskRecordVO;
 import java.util.Objects;

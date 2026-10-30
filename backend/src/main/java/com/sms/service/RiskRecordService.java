@@ -2,10 +2,13 @@ package com.sms.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.sms.common.BizException;
+import com.sms.common.enums.Role;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sms.mapper.projection.RiskEvidenceRow;
 import com.sms.dto.ReviewRequest;
+import com.sms.utils.PageParams;
 import com.sms.common.ResultCode;
+import com.sms.utils.SqlLike;
 import com.sms.entity.AuditLog;
 import com.sms.entity.RiskRecord;
 import com.sms.mapper.*;
@@ -49,11 +52,10 @@ public class RiskRecordService {
     @Transactional(readOnly=true)
     public Page<RiskRecordVO> page(int page,int size,String status,Long taskId,String keyword) {
         Long teacherId=scope.teacherId(); String filter=filterStatus(status);
-        if (page<1 || size<1 || size>50) throw new BizException(400,"页码须大于 0，每页 1–50 条");
+        PageParams.validate(page, size);
         if (taskId!=null && taskId<1) throw new BizException(400,"任务 ID 不正确");
         if (keyword!=null && keyword.length()>80) throw new BizException(400,"搜索词最多 80 个字符");
-        String term=StringUtils.hasText(keyword)?"%"+keyword.trim().replace("\\","\\\\")
-                .replace("%","\\%").replace("_","\\_")+"%":null;
+        String term = SqlLike.contains(keyword);
         Page<RiskEvidenceRow> query=new Page<>(page,size);query.setOptimizeCountSql(false);
         var result=risks.selectTeacherPage(query,teacherId,filter,taskId,term);
         var visible=new Page<RiskRecordVO>(result.getCurrent(),result.getSize(),result.getTotal());
@@ -89,7 +91,7 @@ public class RiskRecordService {
         // 与 A02 同样先锁目标学生再锁班级；移班、改派必须在审核写入前或后完整发生。
         var student = users.selectForUpdate(risk.getUserId());
         var membership = students.selectForUpdate(risk.getUserId());
-        if (student == null || !"STUDENT".equals(student.getRole()) || membership == null) {
+        if (student == null || !Role.STUDENT.matches(student.getRole()) || membership == null) {
             throw new BizException(ResultCode.NOT_FOUND);
         }
         var group = classes.selectForUpdate(membership.getClassId());

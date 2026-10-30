@@ -5,7 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.sms.common.BizException;
 import com.sms.common.ResultCode;
-import com.sms.common.security.EncryptionUtil;
+import com.sms.utils.EncryptionUtil;
 import com.sms.entity.ChatMessage;
 import com.sms.mapper.ChatMessageMapper;
 import com.sms.service.llm.LlmService;

@@ -3,6 +3,8 @@ package com.sms.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sms.common.*;
+import com.sms.utils.PageParams;
+import com.sms.utils.SqlLike;
 import com.sms.dto.*;
 import com.sms.entity.*;
 import com.sms.mapper.*;
@@ -27,10 +29,9 @@ public class AdminKnowledgeService {
     }
 
     public Page<KnowledgeArticleVO> list(int page, int size, String keyword, Boolean enabled) {
-        pageSize(page,size);
+        PageParams.validate(page, size);
         if (keyword!=null && keyword.length()>80) throw new BizException(400,"搜索词最多 80 字");
-        String search=keyword==null || keyword.isBlank() ? null : "%"+keyword.trim()
-                .replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%";
+        String search = SqlLike.contains(keyword);
         return articles.selectCurrentPage(new Page<>(page,size),search,enabled);
     }
 
@@ -42,7 +43,7 @@ public class AdminKnowledgeService {
     }
 
     public Page<KnowledgeVersion> history(Long id, int page, int size) {
-        pageSize(page,size); validId(id);
+        PageParams.validate(page, size); validId(id);
         if (articles.selectById(id)==null) throw new BizException(ResultCode.NOT_FOUND);
         return versions.selectPage(new Page<>(page,size),new LambdaQueryWrapper<KnowledgeVersion>()
                 .eq(KnowledgeVersion::getArticleId,id).orderByDesc(KnowledgeVersion::getVersion));
@@ -76,10 +77,8 @@ public class AdminKnowledgeService {
         var article=locked(id,request.getExpectedRevision());
         var version=versions.selectVersion(id,article.getCurrentVersion());
         if (version.getReviewerName()!=null) throw new BizException(409,"本版本已记录审核；更正请保存新版本后重新登记");
-        String name=text(request.getReviewerName(),80,"专业审核人");
-        String evidence=text(request.getReviewEvidence(),500,"审核依据");
-        if (request.getReviewedOn()==null || request.getReviewedOn().isAfter(LocalDate.now()))
-            throw new BizException(400,"审核日期须为今天或之前");
+        String name=request.getReviewerName().trim();
+        String evidence=request.getReviewEvidence().trim();
         version.setReviewerName(name); version.setReviewedOn(request.getReviewedOn()); version.setReviewEvidence(evidence);
         version.setReviewRecordedBy(UserContext.getUserId()); version.setReviewRecordedAt(LocalDateTime.now());
         if (versions.recordReview(version)!=1) throw new BizException(409,"审核记录已变化，请刷新");
@@ -91,7 +90,6 @@ public class AdminKnowledgeService {
     public KnowledgeArticleVO setStatus(Long id, KnowledgeStatusRequest request) {
         lockAdministrator();
         var article=locked(id,request.getExpectedRevision());
-        if (request.getEnabled()==null) throw new BizException(400,"请选择启用状态");
         var version=versions.selectVersion(id,article.getCurrentVersion());
         if (request.getEnabled() && (version.getReviewerName()==null || version.getReviewerName().isBlank()
                 || version.getReviewedOn()==null || version.getReviewedOn().isAfter(LocalDate.now())
@@ -106,12 +104,12 @@ public class AdminKnowledgeService {
 
     private KnowledgeVersion content(KnowledgeSaveRequest input) {
         var result=new KnowledgeVersion();
-        result.setTitle(text(input.getTitle(),120,"标题")); result.setCategory(text(input.getCategory(),80,"类别"));
-        result.setManifestations(text(input.getManifestations(),5000,"常见表现"));
-        result.setAssessmentGuide(text(input.getAssessmentGuide(),5000,"专业评估说明"));
-        result.setApplicability(text(input.getApplicability(),1000,"适用范围"));
-        result.setSourceName(text(input.getSourceName(),200,"来源名称"));
-        result.setSourceUrl(text(input.getSourceUrl(),1000,"来源网址"));
+        result.setTitle(input.getTitle().trim()); result.setCategory(input.getCategory().trim());
+        result.setManifestations(input.getManifestations().trim());
+        result.setAssessmentGuide(input.getAssessmentGuide().trim());
+        result.setApplicability(input.getApplicability().trim());
+        result.setSourceName(input.getSourceName().trim());
+        result.setSourceUrl(input.getSourceUrl().trim());
         try {
             URI uri=new URI(result.getSourceUrl());
             if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
@@ -140,12 +138,5 @@ public class AdminKnowledgeService {
         log.setDetail("知识ID="+article.getId()+"；内容版本="+article.getCurrentVersion()+"；启用="+article.getEnabled());
         log.setCreatedAt(LocalDateTime.now()); logs.insert(log);
     }
-    private String text(String value,int max,String name) {
-        if (value==null || value.isBlank() || value.length()>max) throw new BizException(400,name+"须为 1–"+max+" 字");
-        return value.trim();
-    }
     private void validId(Long id) { if (id==null || id<1) throw new BizException(400,"知识 ID 不正确"); }
-    private void pageSize(int page,int size) {
-        if (page<1 || size<1 || size>50) throw new BizException(400,"页码须大于 0，每页 1–50 条");
-    }
 }

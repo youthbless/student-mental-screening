@@ -159,7 +159,7 @@ CREATE TABLE IF NOT EXISTS risk_record (
     review_updated_at DATETIME NULL COMMENT '最近处理记录保存时间',
     reviewed_at   DATETIME COMMENT '审核时间',
     created_at    DATETIME DEFAULT CURRENT_TIMESTAMP,
-    KEY idx_risk_user (user_id)
+    KEY idx_risk_user_task_batch_status (user_id, task_id, batch_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='风险记录（预警）';
 
 -- 可配置项（风险阈值等）
@@ -177,7 +177,9 @@ CREATE TABLE IF NOT EXISTS audit_log (
     action     VARCHAR(100) COMMENT '操作',
     detail     VARCHAR(500) COMMENT '详情',
     ip         VARCHAR(50) COMMENT '来源IP',
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_audit_user_time (user_id, created_at),
+    KEY idx_audit_time (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='审计日志';
 
 -- 心理知识内容与不可覆盖版本（A03）
@@ -213,5 +215,25 @@ CREATE TABLE IF NOT EXISTS knowledge_version (
     CONSTRAINT fk_knowledge_creator FOREIGN KEY (created_by) REFERENCES sys_user(id),
     CONSTRAINT fk_knowledge_review_recorder FOREIGN KEY (review_recorded_by) REFERENCES sys_user(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='知识正文不可覆盖版本及一次性专业审核登记';
+
+
+
+-- 求助资源目录（A04/S06）
+CREATE TABLE IF NOT EXISTS help_resource (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    resource_name VARCHAR(80) NOT NULL,
+    contact VARCHAR(200) NOT NULL COMMENT '联系方式或线下求助渠道，纯文本',
+    description VARCHAR(1000) NOT NULL,
+    enabled TINYINT(1) NOT NULL DEFAULT 0,
+    revision BIGINT NOT NULL DEFAULT 0,
+    verification_basis VARCHAR(500) NULL COMMENT '管理员登记的来源或校内确认依据，不自动核验',
+    verified_on DATE NULL,
+    verified_by BIGINT NULL,
+    verified_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_resource_enabled (enabled, id),
+    CONSTRAINT fk_resource_verifier FOREIGN KEY (verified_by) REFERENCES sys_user(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='求助资源，修改后停用、启用前登记核对依据';
 
 

@@ -21,4 +21,9 @@ public class MockLlmServiceImpl implements LlmService {
     public AnalysisResult analyze(String scaleType, int totalScore, String answerText) {
         return FallbackTemplates.analyzeFallback(scaleType, totalScore);
     }
+
+    @Override
+    public KnowledgeReply knowledgeAnswer(String question, List<KnowledgeMaterial> materials) {
+        return FallbackTemplates.knowledgeFallback(materials);
+    }
 }

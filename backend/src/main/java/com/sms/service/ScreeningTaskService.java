@@ -2,6 +2,8 @@ package com.sms.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sms.common.*;
+import com.sms.common.enums.Role;
+import com.sms.utils.PageParams;
 import com.sms.dto.ScreeningTaskPublishRequest;
 import com.sms.entity.*;
 import com.sms.mapper.*;
@@ -26,13 +28,10 @@ public class ScreeningTaskService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Long publish(ScreeningTaskPublishRequest req) {
         Long teacherId = scope.teacherId();
-        if (req.getClassId()==null || req.getClassId()<1 || req.getTitle()==null
-                || req.getTitle().isBlank() || req.getTitle().length()>80 || req.getDeadline()==null)
-            throw new BizException(400, "请填写班级、80 字以内的任务名称和截止时间");
         // 与账号和班级维护使用相同的锁顺序，确保名单快照与移班、改派串行。
         if (users.lockEnabledAdminIds().isEmpty()) throw new BizException(409, "系统缺少可用管理员");
         User teacher = users.selectForUpdate(teacherId);
-        if (teacher==null || !"COUNSELOR".equals(teacher.getRole()) || !Boolean.TRUE.equals(teacher.getEnabled()))
+        if (teacher==null || !Role.COUNSELOR.matches(teacher.getRole()) || !Boolean.TRUE.equals(teacher.getEnabled()))
             throw new BizException(ResultCode.FORBIDDEN);
         SchoolClass group = classes.selectForUpdate(req.getClassId());
         if (group==null || !Objects.equals(group.getTeacherId(),teacherId)) throw new BizException(ResultCode.NOT_FOUND);
@@ -50,13 +49,13 @@ public class ScreeningTaskService {
     }
 
     public Page<ScreeningTaskVO> teacherList(int page,int size,Long classId) {
-        Long teacherId=scope.teacherId(); validatePage(page,size);
+        Long teacherId=scope.teacherId(); PageParams.validate(page, size);
         if (classId!=null && classId<1) throw new BizException(400,"班级 ID 不正确");
         return tasks.teacherPage(new Page<>(page,size),teacherId,classId);
     }
 
     public Page<StudentTaskVO> studentList(Long studentId,int page,int size) {
-        validatePage(page,size); return tasks.studentPage(new Page<>(page,size),studentId);
+        PageParams.validate(page, size); return tasks.studentPage(new Page<>(page,size),studentId);
     }
 
     public StudentTaskVO studentTask(Long studentId,Long taskId) {
@@ -75,9 +74,5 @@ public class ScreeningTaskService {
     public void requireOpen(Long studentId,String batchId) {
         StudentTaskVO task=requireAssigned(studentId,batchId);
         if (!task.getDeadline().isAfter(tasks.databaseNow())) throw new BizException(409,"任务已截止，不能继续提交");
-    }
-
-    private void validatePage(int page,int size) {
-        if (page<1 || size<1 || size>50) throw new BizException(400,"页码须大于 0，每页 1–50 条");
     }
 }

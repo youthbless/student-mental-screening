@@ -52,4 +52,4 @@
 - [历史空名单](../backend/target/task-statistics-verification/20261022-143120/task-statistics-zero.jpg)
 - [当前范围为空](../backend/target/task-statistics-verification/20261022-143120/task-statistics-empty-scope.jpg)
 
-浏览器与临时服务已关闭。target 为本机证据，清理后需重跑。上述计数和模拟验证不证明临床有效性。T06 仅完成本任务统计；A03 知识内容已在后续完成，学生查询、求助资源维护和日志查询仍待后续模块。决策见 [ADR-017](adr.md)。
+浏览器与临时服务已关闭。target 为本机证据，清理后需重跑。上述计数和模拟验证不证明临床有效性。T06 仅完成本任务统计；A03 知识内容和 S05 学生知识问答已在后续完成，A04 求助资源及 S06 目录已在 2026-10-23 联动，见 [求助资源](help-resources.md)；A05 已随后完成 [只读日志查询](audit-logs.md)，教师任务和预警动作不进入管理员日志结果。决策见 [ADR-017](adr.md)。

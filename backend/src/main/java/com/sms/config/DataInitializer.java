@@ -8,30 +8,28 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Component;
-
-import java.security.SecureRandom;
-import java.util.Base64;
+import org.springframework.core.env.Environment;
+import org.springframework.transaction.annotation.Transactional;
+import java.nio.charset.StandardCharsets;
 
 /**
  * 启动初始化：预置管理员/测试学生账号。
- * 默认账号密码优先级：环境变量 > 随机生成（启动时打印到日志）。
+ * 空账号库首次初始化时必须显式配置三个初始密码，不输出密码。
  */
 @Slf4j
 @Component
 public class DataInitializer implements CommandLineRunner {
 
-    // 默认密码仅作为兜底，生产环境必须通过环境变量覆盖
-    private static final String DEFAULT_ADMIN_PASSWORD = "admin123";
-    private static final String DEFAULT_STUDENT_PASSWORD = "student123";
-    private static final String DEFAULT_COUNSELOR_PASSWORD = "counselor123";
-
     private final UserMapper userMapper;
+    private final Environment environment;
 
-    public DataInitializer(UserMapper userMapper) {
+    public DataInitializer(UserMapper userMapper, Environment environment) {
         this.userMapper = userMapper;
+        this.environment = environment;
     }
 
     @Override
+    @Transactional
     public void run(String... args) {
         initUsers();
         // 新报告使用 RiskEngine 固定版本；保留旧库配置，但不自动覆盖或参与新版判断。
@@ -39,14 +37,16 @@ public class DataInitializer implements CommandLineRunner {
 
     private void initUsers() {
         Long count = userMapper.selectCount(new LambdaQueryWrapper<>());
-        if (count != null && count > 0) {
+        if (count == null) {
+            throw new IllegalStateException("无法确定账号表状态，已停止初始化");
+        }
+        if (count > 0) {
             return;
         }
+        String adminPwd = requiredPassword("DEFAULT_ADMIN_PASSWORD");
+        String studentPwd = requiredPassword("DEFAULT_STUDENT_PASSWORD");
+        String counselorPwd = requiredPassword("DEFAULT_COUNSELOR_PASSWORD");
         BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
-
-        String adminPwd = getOrDefault("DEFAULT_ADMIN_PASSWORD", DEFAULT_ADMIN_PASSWORD);
-        String studentPwd = getOrDefault("DEFAULT_STUDENT_PASSWORD", DEFAULT_STUDENT_PASSWORD);
-        String counselorPwd = getOrDefault("DEFAULT_COUNSELOR_PASSWORD", DEFAULT_COUNSELOR_PASSWORD);
 
         User admin = new User();
         admin.setUsername("admin");
@@ -71,14 +71,18 @@ public class DataInitializer implements CommandLineRunner {
         userMapper.insert(counselor);
 
         log.info("已初始化默认账号：admin（管理员）、student（学生）、counselor（咨询师）");
-        log.warn("⚠️  默认账号已初始化。生产环境请通过环境变量 DEFAULT_ADMIN_PASSWORD、DEFAULT_STUDENT_PASSWORD、DEFAULT_COUNSELOR_PASSWORD 设置强密码，或首次登录后立即修改默认密码！");
+        log.warn("演示账号已初始化，请限制访问并停用不需要的账号。");
     }
 
     /**
-     * 读取环境变量，未设置时返回默认值。
+     * 使用 Spring 环境，以支持环境变量和项目的 .env 加载方式。
      */
-    private String getOrDefault(String envKey, String defaultValue) {
-        String value = System.getenv(envKey);
-        return (value != null && !value.isEmpty()) ? value : defaultValue;
+    private String requiredPassword(String key) {
+        String value = environment.getProperty(key);
+        if (value == null || value.isBlank() || value.length() < 8 || value.length() > 64
+                || value.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new IllegalStateException("空账号库初始化需要配置 " + key + "，密码须为 8–64 个字符，UTF-8 编码不超过 72 字节");
+        }
+        return value;
     }
 }

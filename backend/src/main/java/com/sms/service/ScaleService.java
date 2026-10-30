@@ -2,8 +2,10 @@ package com.sms.service;
 
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.sms.common.BizException;
 import com.sms.common.ResultCode;
+import com.sms.common.enums.Role;
 import com.sms.common.ScaleCatalog;
 import com.sms.entity.ScreeningIntake;
 import com.sms.common.enums.ScaleType;
@@ -22,16 +24,20 @@ import com.sms.service.llm.FallbackTemplates;
 import com.sms.service.llm.LlmService;
 import com.sms.vo.AssessmentVO;
 import com.sms.vo.ScreeningBatchVO;
+import com.sms.vo.ScreeningDecision;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+@Slf4j
 @Service
 public class ScaleService {
 
@@ -44,6 +50,8 @@ public class ScaleService {
     private final UserMapper userMapper;
     private final ScreeningTaskService taskService;
     private final ScreeningIntakeService intakeService;
+    /** 量表提交的落库事务（READ_COMMITTED，与拆分前的 @Transactional 口径一致）。 */
+    private final TransactionTemplate submitTx;
 
     public ScaleService(ScaleRecordMapper scaleRecordMapper,
                         AssessmentMapper assessmentMapper,
@@ -51,7 +59,8 @@ public class ScaleService {
                         ConsentService consentService,
                         RiskEngine riskEngine,
                         LlmService llmService,
-                        UserMapper userMapper, ScreeningTaskService taskService, ScreeningIntakeService intakeService) {
+                        UserMapper userMapper, ScreeningTaskService taskService, ScreeningIntakeService intakeService,
+                        TransactionTemplate transactionTemplate) {
         this.scaleRecordMapper = scaleRecordMapper;
         this.assessmentMapper = assessmentMapper;
         this.riskRecordMapper = riskRecordMapper;
@@ -61,6 +70,8 @@ public class ScaleService {
         this.userMapper = userMapper;
         this.taskService = taskService;
         this.intakeService = intakeService;
+        this.submitTx = transactionTemplate;
+        this.submitTx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     public List<Question> questions(String scaleType) {
@@ -68,10 +79,67 @@ public class ScaleService {
     }
 
     /**
-     * 提交量表：保存作答 → 风险引擎分级 → LLM 生成摘要建议 → 生成评估报告 → 必要时生成预警记录。
+     * 提交量表，分两段执行：
+     * <ol>
+     *   <li>事务 A（行锁内）：校验、规则判定、落库 scale_record / assessment / risk_record；
+     *       AI 字段先写兜底模板，保证任何时点库里的报告都有完整可读的摘要建议。</li>
+     *   <li>事务 A 提交后（锁已释放）：调用大模型生成摘要建议，单条 UPDATE 补写到报告。</li>
+     * </ol>
+     * 拆分原因：豆包超时 30s，此前 LLM 调用发生在 FOR UPDATE 行锁内，最坏情况一名学生的
+     * 提交会占用该行锁与一个数据库连接 30 秒，阻塞其并发提交与教师复核。
+     * 规则判定、风险记录、重复提交防护（行锁 + 唯一键）全部留在事务 A，口径不变；
+     * AI 只是报告的附加说明（ADR-001：AI 不判风险），失败或超时的降级语义与
+     * LlmService 内部失败相同——显示兜底模板，不回滚已提交的筛查数据。
      */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AssessmentVO submit(Long userId, ScaleSubmitRequest req) {
+        CommittedSubmission committed = submitTx.execute(status ->
+                persistSubmission(userId, req));
+
+        AnalysisResult ai = generateAi(committed);
+        applyAiText(userId, committed, ai);
+        return AssessmentViewFactory.create(committed.assessment(), committed.record(), committed.otherRecord());
+    }
+
+    /**
+     * AI 文本生成，在任何事务与行锁之外执行；出现安全关注线索时按规则走固定文案，不调用模型。
+     */
+    private AnalysisResult generateAi(CommittedSubmission committed) {
+        if (committed.decision().safetyConcern()) {
+            return FallbackTemplates.crisisAnalysis("PHQ-9 第 9 题非零，提示需进一步安全评估");
+        }
+        try {
+            return llmService.analyze(committed.type().getName(), committed.totalScore(),
+                    ScaleCatalog.buildAnswerText(committed.type(), committed.answers()));
+        } catch (Exception e) {
+            // 筛查数据与预警已提交，AI 阶段的意外异常不能让提交整体失败；降级口径与模型内部失败一致。
+            log.warn("量表 AI 文本生成失败，assessmentId={}，使用兜底模板", committed.assessment().getId(), e);
+            return FallbackTemplates.analyzeFallback(committed.type().getName(), committed.totalScore());
+        }
+    }
+
+    /**
+     * 把 AI 摘要与建议补写进已提交的报告；单条 UPDATE 按主键定位，自身原子，无需包事务。
+     */
+    private void applyAiText(Long userId, CommittedSubmission committed, AnalysisResult ai) {
+        try {
+            assessmentMapper.update(new LambdaUpdateWrapper<Assessment>()
+                    .eq(Assessment::getId, committed.assessment().getId())
+                    .eq(Assessment::getUserId, userId)
+                    .set(Assessment::getAiSummary, ai.getSummary())
+                    .set(Assessment::getAiSuggestion, ai.getSuggestion()));
+        } catch (DataAccessException e) {
+            log.warn("报告 AI 文本补写失败，assessmentId={}，返回已保存的兜底内容", committed.assessment().getId());
+            return;
+        }
+        // 同步内存对象，保证返回给前端的 VO 与库中数据一致。
+        committed.assessment().setAiSummary(ai.getSummary());
+        committed.assessment().setAiSuggestion(ai.getSuggestion());
+    }
+
+    /**
+     * 事务 A：校验 → 行锁串行化 → 规则判定 → 落库。返回后续 AI 阶段所需的提交上下文。
+     */
+    private CommittedSubmission persistSubmission(Long userId, ScaleSubmitRequest req) {
         consentService.requireAgreed(userId);
         String batchId = normalizeBatchId(req.getBatchId());
         ScaleType type = parseType(req.getScaleType());
@@ -82,7 +150,7 @@ public class ScaleService {
         User user = userMapper.selectOne(new LambdaQueryWrapper<User>()
                 .eq(User::getId, userId).last("FOR UPDATE"));
         if (user == null) throw new BizException(ResultCode.UNAUTHORIZED);
-        if (!"STUDENT".equals(user.getRole()) || !Boolean.TRUE.equals(user.getEnabled()))
+        if (!Role.STUDENT.matches(user.getRole()) || !Boolean.TRUE.equals(user.getEnabled()))
             throw new BizException(ResultCode.FORBIDDEN);
         // 等待前一笔提交期间用户可能已经撤回同意，获得锁后重新确认。
         consentService.requireAgreed(userId);
@@ -121,8 +189,10 @@ public class ScaleService {
         }
         var decision = riskEngine.evaluate(sources,intake);
         // AI 仅作为当前单份量表的附加说明，完整本轮解释来自固定规则；安全提示不能由 AI 覆盖。
-        AnalysisResult ai = decision.safetyConcern() ? FallbackTemplates.crisisAnalysis("PHQ-9 第 9 题非零，提示需进一步安全评估")
-                : llmService.analyze(type.getName(), totalScore, ScaleCatalog.buildAnswerText(type, answers));
+        // 落库阶段先写兜底模板（与模型失败时的降级口径一致），提交后再补写真实生成结果。
+        AnalysisResult initialAi = decision.safetyConcern()
+                ? FallbackTemplates.crisisAnalysis("PHQ-9 第 9 题非零，提示需进一步安全评估")
+                : FallbackTemplates.analyzeFallback(type.getName(), totalScore);
 
         // 4. 保存评估报告
         Assessment assessment = new Assessment();
@@ -137,8 +207,8 @@ public class ScaleService {
         assessment.setReviewReasons(JSONUtil.toJsonStr(decision.reviewReasons()));
         assessment.setIntakeSnapshot(JSONUtil.toJsonStr(java.util.Map.of("duration",intake.getDuration(),
                 "impact",intake.getImpact(),"helpSeeking",intake.getHelpSeeking())));
-        assessment.setAiSummary(ai.getSummary());
-        assessment.setAiSuggestion(ai.getSuggestion());
+        assessment.setAiSummary(initialAi.getSummary());
+        assessment.setAiSuggestion(initialAi.getSuggestion());
         // 新报告不写旧颜色等级，避免混入历史颜色分布。
         assessment.setCreatedAt(LocalDateTime.now());
         assessmentMapper.insert(assessment);
@@ -166,7 +236,15 @@ public class ScaleService {
             }
         }
 
-        return AssessmentViewFactory.create(assessment, record, otherRecord);
+        return new CommittedSubmission(decision, type, answers, totalScore, assessment, record, otherRecord);
+    }
+
+    /**
+     * 事务 A 提交后的上下文：AI 阶段需要的输入与要补写的报告。
+     */
+    private record CommittedSubmission(ScreeningDecision decision, ScaleType type,
+                                       List<Integer> answers, int totalScore,
+                                       Assessment assessment, ScaleRecord record, ScaleRecord otherRecord) {
     }
 
     private void validateAnswers(ScaleType type, List<Integer> answers) {

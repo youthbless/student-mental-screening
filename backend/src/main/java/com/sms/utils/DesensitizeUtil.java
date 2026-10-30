@@ -1,4 +1,4 @@
-package com.sms.common;
+package com.sms.utils;
 
 import org.springframework.util.StringUtils;
 

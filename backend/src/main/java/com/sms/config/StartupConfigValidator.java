@@ -3,18 +3,22 @@ package com.sms.config;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.env.Environment;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
+import java.nio.charset.StandardCharsets;
 
 /**
  * 启动时校验关键安全配置，防止使用弱默认值运行。
  * 校验规则：
- * 1. JWT_SECRET 不能为空或默认弱密钥，且长度至少 32 字节
- * 2. sms.encryption.key 不能为空，且长度至少 32 字节
+ * 1. JWT_SECRET 非空白且 UTF-8 长度至少 32 字节
+ * 2. sms.encryption.key 非空白且 UTF-8 长度至少 32 字节
  * 3. JWT_SECRET 与 ENCRYPTION_KEY 不能相同（密钥分离原则）
  * 4. 当 LLM_PROVIDER=doubao 时，DOUBAO_API_KEY 不能为空
  */
 @Slf4j
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class StartupConfigValidator implements CommandLineRunner {
 
     private final Environment env;
@@ -34,7 +38,7 @@ public class StartupConfigValidator implements CommandLineRunner {
 
     private void validateJwtSecret() {
         String secret = env.getProperty("jwt.secret");
-        if (secret == null || secret.isEmpty()) {
+        if (secret == null || secret.isBlank()) {
             log.error("================================================================");
             log.error("  安全校验失败: jwt.secret 未配置！");
             log.error("  请通过 JWT_SECRET 环境变量设置强随机密钥（至少 32 字节）。");
@@ -42,17 +46,15 @@ public class StartupConfigValidator implements CommandLineRunner {
             log.error("================================================================");
             throw new IllegalStateException("jwt.secret 未配置，启动终止。请设置 JWT_SECRET 环境变量。");
         }
-        if (secret.length() < 32) {
-            log.warn("================================================================");
-            log.warn("  安全警告: jwt.secret 长度不足 32 字节，建议更换更强的密钥。");
-            log.warn("================================================================");
+        if (secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException("jwt.secret 的 UTF-8 长度不足 32 字节，启动终止。");
         }
         log.info("安全校验通过: jwt.secret 已配置");
     }
 
     private void validateEncryptionKey() {
         String key = env.getProperty("sms.encryption.key");
-        if (key == null || key.isEmpty()) {
+        if (key == null || key.isBlank()) {
             log.error("================================================================");
             log.error("  安全校验失败: sms.encryption.key 未配置！");
             log.error("  请通过 ENCRYPTION_KEY 环境变量设置独立的加密密钥（至少 32 字节）。");
@@ -60,10 +62,8 @@ public class StartupConfigValidator implements CommandLineRunner {
             log.error("================================================================");
             throw new IllegalStateException("sms.encryption.key 未配置，启动终止。请设置 ENCRYPTION_KEY 环境变量。");
         }
-        if (key.length() < 32) {
-            log.warn("================================================================");
-            log.warn("  安全警告: sms.encryption.key 长度不足 32 字节，建议更换更强的密钥。");
-            log.warn("================================================================");
+        if (key.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException("sms.encryption.key 的 UTF-8 长度不足 32 字节，启动终止；已有加密数据应先规划密钥恢复。");
         }
         log.info("安全校验通过: sms.encryption.key 已配置");
     }

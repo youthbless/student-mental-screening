@@ -22,11 +22,13 @@ import java.io.IOException;
 public class WebConfig implements WebMvcConfigurer {
 
     private final AuthInterceptor authInterceptor;
+    private final ReadinessInterceptor readinessInterceptor;
     private final String[] corsOrigins;
 
-    public WebConfig(AuthInterceptor authInterceptor,
-                     @Value("${sms.cors.origins:http://localhost:*}") String corsOrigins) {
+    public WebConfig(AuthInterceptor authInterceptor, ReadinessInterceptor readinessInterceptor,
+                     @Value("${sms.cors.origins:http://localhost:5173,http://127.0.0.1:5173}") String corsOrigins) {
         this.authInterceptor = authInterceptor;
+        this.readinessInterceptor = readinessInterceptor;
         // 支持逗号分隔的多个来源，防止 NPE
         this.corsOrigins = (corsOrigins != null && !corsOrigins.isEmpty())
                 ? corsOrigins.split(",")
@@ -35,9 +37,11 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(readinessInterceptor).addPathPatterns("/api/**").order(0);
         registry.addInterceptor(authInterceptor)
                 .addPathPatterns("/api/**")
-                .excludePathPatterns("/api/auth/login", "/api/auth/register", "/error");
+                .excludePathPatterns("/api/auth/login", "/api/auth/register", "/error")
+                .order(1);
     }
 
     @Override

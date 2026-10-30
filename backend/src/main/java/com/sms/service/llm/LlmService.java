@@ -27,6 +27,14 @@ public interface LlmService {
     AnalysisResult analyze(String scaleType, int totalScore, String answerText);
 
     /**
+     * 基于已审核知识条目生成解释。实现必须只使用传入条目，并返回本次条目中的 ID。
+     *
+     * @param question  学生问题
+     * @param materials 本次检索到的已审核条目
+     */
+    KnowledgeReply knowledgeAnswer(String question, List<KnowledgeMaterial> materials);
+
+    /**
      * 对话消息（用于传递历史）
      */
     class ChatMessage {
@@ -44,5 +52,15 @@ public interface LlmService {
         public void setRole(String role) { this.role = role; }
         public String getContent() { return content; }
         public void setContent(String content) { this.content = content; }
+    }
+
+    record KnowledgeMaterial(Long articleId, Integer version, String title, String category,
+                             String manifestations, String assessmentGuide, String applicability) {
+    }
+
+    /**
+     * @param fallback 为 true 表示未使用模型生成，answer 是已审核条目原文
+     */
+    record KnowledgeReply(String answer, List<Long> citedArticleIds, boolean fallback) {
     }
 }

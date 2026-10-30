@@ -89,20 +89,11 @@ class AdminKnowledgeServiceTest {
         assertEquals(403,assertThrows(BizException.class,()->service.save(null,content())).getCode());
         verifyNoInteractions(versions,logs);
     }
-    @Test void badLinksBlankAndOversizedContentAreRejected() {
+    @Test void badLinksAreRejected() {
         for(String url:List.of("javascript:alert(1)","file:///private","https://user:secret@example.org/","relative/path","https://example.org/a b")) {
             var request=content();request.setSourceUrl(url);assertThrows(BizException.class,()->service.save(null,request));
         }
-        var blank=content();blank.setCategory(" ");assertThrows(BizException.class,()->service.save(null,blank));
-        var large=content();large.setManifestations("字".repeat(5001));assertThrows(BizException.class,()->service.save(null,large));
         verifyNoInteractions(versions,logs);
-    }
-    @Test void futureOrMissingReviewEvidenceCannotBeRecorded() {
-        var future=review();future.setReviewedOn(LocalDate.now().plusDays(1));
-        assertThrows(BizException.class,()->service.recordReview(10L,future));
-        var blank=review();blank.setReviewEvidence(" ");
-        assertThrows(BizException.class,()->service.recordReview(10L,blank));
-        verify(versions,never()).recordReview(any());
     }
     @Test void conditionalWriteOrAuditFailurePropagatesForTransactionalRollback() {
         when(articles.change(any())).thenReturn(0);

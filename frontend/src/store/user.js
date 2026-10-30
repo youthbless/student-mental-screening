@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { login as loginApi, register as registerApi, logout as logoutApi } from '@/api'
-import { clearAuthCache } from '@/router'
+import { clearAuthCache } from '@/utils/authSession'
 
 /**
  * 从 sessionStorage 安全读取用户信息

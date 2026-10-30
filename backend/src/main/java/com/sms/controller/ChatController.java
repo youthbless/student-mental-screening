@@ -9,6 +9,7 @@ import com.sms.security.RateLimiter;
 import com.sms.security.UserContext;
 import com.sms.security.RequireRole;
 import com.sms.service.ChatService;
+import com.sms.vo.ChatMessageVO;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -42,7 +43,7 @@ public class ChatController {
     }
 
     @GetMapping("/history")
-    public Result<List<ChatMessage>> history(
+    public Result<List<ChatMessageVO>> history(
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) Long beforeId) {
@@ -52,7 +53,8 @@ public class ChatController {
         if (beforeId != null && beforeId < 1) {
             throw new BizException(ResultCode.BAD_REQUEST.getCode(), "历史记录游标须大于 0");
         }
-        return Result.success(chatService.history(UserContext.getUserId(), page, size, beforeId));
+        List<ChatMessage> records = chatService.history(UserContext.getUserId(), page, size, beforeId);
+        return Result.success(records.stream().map(ChatMessageVO::from).toList());
     }
 
     @DeleteMapping("/history")

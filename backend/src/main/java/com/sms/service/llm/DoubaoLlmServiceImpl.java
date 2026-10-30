@@ -14,6 +14,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -59,17 +60,35 @@ public class DoubaoLlmServiceImpl implements LlmService {
         return r != null ? r : FallbackTemplates.analyzeFallback(scaleType, totalScore);
     }
 
+    @Override
+    public KnowledgeReply knowledgeAnswer(String question, List<KnowledgeMaterial> materials) {
+        if (materials == null || materials.isEmpty()) {
+            return FallbackTemplates.knowledgeFallback(materials);
+        }
+        String content = chatWithHistory(PromptTemplates.KNOWLEDGE_SYSTEM,
+                PromptTemplates.knowledgePrompt(question, materials), null, 0.2);
+        if (content == null) {
+            return FallbackTemplates.knowledgeFallback(materials);
+        }
+        KnowledgeReply reply = parseKnowledge(content);
+        return reply != null ? reply : FallbackTemplates.knowledgeFallback(materials);
+    }
+
     /**
      * 调用火山方舟 chat/completions，带对话历史；返回 assistant 文本，失败返回 null。
      */
     private String chatWithHistory(String system, String userMsg, List<ChatMessage> history) {
+        return chatWithHistory(system, userMsg, history, 0.7);
+    }
+
+    private String chatWithHistory(String system, String userMsg, List<ChatMessage> history, double temperature) {
         try {
             LlmProperties.Doubao d = properties.getDoubao();
 
             // 构造请求体
             ObjectNode body = objectMapper.createObjectNode();
             body.put("model", d.getModel());
-            body.put("temperature", 0.7);
+            body.put("temperature", temperature);
 
             ArrayNode messages = body.putArray("messages");
             // system
@@ -96,7 +115,7 @@ public class DoubaoLlmServiceImpl implements LlmService {
             ResponseEntity<String> response = restTemplate.postForEntity(d.getEndpoint(), request, String.class);
 
             if (!response.getStatusCode().is2xxSuccessful()) {
-                log.warn("豆包 API 调用失败，状态码：{}，响应：{}", response.getStatusCode(), response.getBody());
+                log.warn("豆包 API 调用失败，状态码：{}", response.getStatusCode());
                 return null;
             }
 
@@ -107,7 +126,7 @@ public class DoubaoLlmServiceImpl implements LlmService {
             }
             return choices.get(0).path("message").path("content").asText(null);
         } catch (Exception e) {
-            log.warn("豆包 API 调用异常：{}", e.getMessage());
+            log.warn("豆包 API 调用异常，使用兜底内容");
             return null;
         }
     }
@@ -146,7 +165,29 @@ public class DoubaoLlmServiceImpl implements LlmService {
             }
             return r;
         } catch (Exception e) {
-            log.warn("解析豆包分析 JSON 失败：{}", e.getMessage());
+            log.warn("解析豆包分析 JSON 失败");
+            return null;
+        }
+    }
+
+    private KnowledgeReply parseKnowledge(String content) {
+        try {
+            JsonNode obj = objectMapper.readTree(extractJson(content));
+            String answer = obj.path("answer").asText(null);
+            JsonNode cited = obj.path("citedArticleIds");
+            if (answer == null || answer.isBlank() || !cited.isArray()) {
+                return null;
+            }
+            List<Long> ids = new ArrayList<>();
+            for (JsonNode id : cited) {
+                if (!id.isIntegralNumber()) {
+                    return null;
+                }
+                ids.add(id.asLong());
+            }
+            return new KnowledgeReply(answer.trim(), ids, false);
+        } catch (Exception e) {
+            log.warn("解析豆包知识问答 JSON 失败");
             return null;
         }
     }

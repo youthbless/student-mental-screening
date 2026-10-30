@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.dao.DuplicateKeyException;
 
 import java.time.LocalDateTime;
+import java.nio.charset.StandardCharsets;
 
 @Service
 public class AuthService {
@@ -36,12 +37,17 @@ public class AuthService {
         User user = userMapper.selectOne(new LambdaQueryWrapper<User>()
                 .eq(User::getUsername, req.getUsername()));
         if (user == null || !Boolean.TRUE.equals(user.getEnabled())
-                || !BCRYPT.matches(req.getPassword(), user.getPassword())) {
+                || !matchesPassword(req.getPassword(), user.getPassword())) {
             throw new BizException(ResultCode.LOGIN_FAILED);
         }
         String token = jwtUtil.generateToken(user.getId(), user.getUsername(), user.getRole(), user.getRealName(), user.getTokenVersion());
         boolean consentAgreed = consentService.hasAgreed(user.getId());
         return new LoginResponse(token, toVO(user), consentAgreed);
+    }
+
+    static boolean matchesPassword(String rawPassword, String encodedPassword) {
+        return rawPassword != null && rawPassword.getBytes(StandardCharsets.UTF_8).length <= 72
+                && BCRYPT.matches(rawPassword, encodedPassword);
     }
 
     /**

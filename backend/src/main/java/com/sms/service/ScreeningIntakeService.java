@@ -1,7 +1,8 @@
 package com.sms.service;
 
 import com.sms.common.*;
-import com.sms.common.security.EncryptionUtil;
+import com.sms.common.enums.Role;
+import com.sms.utils.EncryptionUtil;
 import com.sms.dto.ScreeningIntakeRequest;
 import com.sms.entity.*;
 import com.sms.mapper.*;
@@ -82,7 +83,7 @@ public class ScreeningIntakeService {
     private void lockStudent(Long userId) {
         var user=users.selectForUpdate(userId);
         if (user==null) throw new BizException(ResultCode.UNAUTHORIZED);
-        if (!"STUDENT".equals(user.getRole()) || !Boolean.TRUE.equals(user.getEnabled())) throw new BizException(ResultCode.FORBIDDEN);
+        if (!Role.STUDENT.matches(user.getRole()) || !Boolean.TRUE.equals(user.getEnabled())) throw new BizException(ResultCode.FORBIDDEN);
     }
     private String choice(String value,Set<String> choices) {
         if (value==null || value.isBlank()) return "NOT_PROVIDED";

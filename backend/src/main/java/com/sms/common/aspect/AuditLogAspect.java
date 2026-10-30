@@ -2,6 +2,8 @@ package com.sms.common.aspect;
 
 import com.sms.common.annotation.AuditLogAnnotation;
 import com.sms.entity.AuditLog;
+import com.sms.common.Result;
+import com.sms.vo.LoginResponse;
 import com.sms.mapper.AuditLogMapper;
 import com.sms.security.UserContext;
 import lombok.extern.slf4j.Slf4j;
@@ -12,7 +14,6 @@ import org.aspectj.lang.reflect.MethodSignature;
 import org.springframework.stereotype.Component;
 
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import java.lang.reflect.Method;
 import java.time.LocalDateTime;
 
@@ -29,82 +30,33 @@ public class AuditLogAspect {
         this.request = request;
     }
 
-    @AfterReturning("@annotation(com.sms.common.annotation.AuditLogAnnotation)")
-    public void afterAuditMethod(JoinPoint joinPoint) {
+    @AfterReturning(pointcut="@annotation(com.sms.common.annotation.AuditLogAnnotation)",returning="result")
+    public void afterAuditMethod(JoinPoint joinPoint,Object result) {
         try {
+            if (!(result instanceof Result<?> response) || response.getCode()!=200) return;
             MethodSignature signature = (MethodSignature) joinPoint.getSignature();
             Method method = signature.getMethod();
             AuditLogAnnotation annotation = method.getAnnotation(AuditLogAnnotation.class);
-
-            com.sms.security.CurrentUser currentUser = UserContext.get();
-            Long userId = currentUser != null ? currentUser.getUserId() : null;
-
-            String detail = buildDetail(joinPoint);
+            if(annotation==null)return;
+            String action=annotation.action();
+            Long userId;
+            if("用户登录".equals(action)||"学生注册".equals(action)) {
+                // 公开认证接口没有 UserContext，只采用成功认证结果中的身份，不猜请求用户名。
+                if(!(response.getData() instanceof LoginResponse login)||login.getUser()==null||login.getUser().getId()==null)return;
+                userId=login.getUser().getId();
+            } else if("用户登出".equals(action)) userId=UserContext.getUserId();
+            else return;
 
             AuditLog logEntry = new AuditLog();
             logEntry.setUserId(userId);
-            logEntry.setAction(annotation.action());
-            logEntry.setDetail(detail);
-            logEntry.setIp(getClientIp(request));
+            logEntry.setAction(action);
+            // 不记录请求参数、返回令牌或代理头；旧 detail/ip 留存但不进入管理员读取投影。
+            String peer=request==null?null:request.getRemoteAddr();
+            logEntry.setIp(peer!=null&&peer.length()<=50?peer:null);
             logEntry.setCreatedAt(LocalDateTime.now());
             auditLogMapper.insert(logEntry);
         } catch (Exception e) {
-            log.warn("审计日志写入失败: {}", e.getMessage());
+            log.warn("认证审计日志写入失败");
         }
-    }
-
-    private String buildDetail(JoinPoint joinPoint) {
-        Object[] args = joinPoint.getArgs();
-        if (args == null || args.length == 0) {
-            return null;
-        }
-        StringBuilder sb = new StringBuilder();
-        for (Object arg : args) {
-            if (arg != null && !(arg instanceof HttpServletRequest) && !(arg instanceof HttpServletResponse)) {
-                if (!sb.isEmpty()) sb.append(", ");
-                // 排除含敏感字段（password/secret/token/key）的参数，防止明文落盘
-                String className = arg.getClass().getSimpleName();
-                if (containsSensitiveField(arg)) {
-                    sb.append(className).append("(***sensitive***)");
-                } else {
-                    String s = arg.toString();
-                    if (s.length() > 200) s = s.substring(0, 200) + "...";
-                    sb.append(s);
-                }
-            }
-        }
-        return !sb.isEmpty() ? sb.toString() : null;
-    }
-
-    /**
-     * 判断对象是否包含敏感字段（password/secret/token/key/apiKey）
-     */
-    private boolean containsSensitiveField(Object arg) {
-        try {
-            for (java.lang.reflect.Field field : arg.getClass().getDeclaredFields()) {
-                String name = field.getName().toLowerCase();
-                if (name.contains("password") || name.contains("secret")
-                        || name.contains("token") || name.contains("key")
-                        || name.contains("apikey")) {
-                    return true;
-                }
-            }
-        } catch (Exception ignored) {
-            // 反射失败时保守处理，视为敏感
-            return true;
-        }
-        return false;
-    }
-
-    private String getClientIp(HttpServletRequest request) {
-        if (request == null) return null;
-        String ip = request.getHeader("X-Forwarded-For");
-        if (ip == null || ip.isEmpty()) {
-            ip = request.getHeader("X-Real-IP");
-        }
-        if (ip == null || ip.isEmpty()) {
-            ip = request.getRemoteAddr();
-        }
-        return ip;
     }
 }

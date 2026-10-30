@@ -1,5 +1,7 @@
 package com.sms.service.llm;
 
+import java.util.List;
+
 /**
  * 兜底模板：LLM 不可用（未接入或调用失败）时返回确定性内容，保证流程不中断。
  * Mock 实现直接复用，Doubao 实现失败时也回退到这里。
@@ -39,5 +41,23 @@ public final class FallbackTemplates {
                 + "若担心自己或他人即将受到伤害，请立即拨打 110 或 120，或前往就近急诊。"
                 + "本提示用于辅助求助，不构成医学诊断。");
         return result;
+    }
+
+    public static LlmService.KnowledgeReply knowledgeFallback(List<LlmService.KnowledgeMaterial> materials) {
+        if (materials == null || materials.isEmpty()) {
+            return new LlmService.KnowledgeReply("当前没有可用的已审核知识资料。", List.of(), true);
+        }
+        StringBuilder answer = new StringBuilder("以下为已审核知识资料原文：\n");
+        for (int i = 0; i < materials.size(); i++) {
+            LlmService.KnowledgeMaterial material = materials.get(i);
+            answer.append("\n").append(i + 1).append(". ").append(material.title())
+                    .append("（").append(material.category()).append("）\n");
+            answer.append("常见表现：").append(material.manifestations()).append("\n");
+            answer.append("专业评估说明：").append(material.assessmentGuide()).append("\n");
+            answer.append("适用范围：").append(material.applicability()).append("\n");
+        }
+        answer.append("\n以上内容仅供了解一般心理知识，不构成诊断；如需个体评估，请联系学校心理中心或专业人员。");
+        List<Long> ids = materials.stream().map(LlmService.KnowledgeMaterial::articleId).toList();
+        return new LlmService.KnowledgeReply(answer.toString(), ids, true);
     }
 }

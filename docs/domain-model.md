@@ -1,7 +1,7 @@
 # 领域模型与术语表（Domain Model & Glossary）
 
 > **项目名称：** 学生心理状态辅助筛查与预警系统
-> **更新日期：** 2026-10-22（补充 A03 知识版本与专业审核登记、T05 建议与修订号、T06 当前范围任务统计）
+> **更新日期：** 2026-10-23（补充 A04/S06 求助目录；保留 A03/S05 与教师模块定义）
 
 ---
 
@@ -32,7 +32,13 @@
 | 知识条目 | KnowledgeArticle | 管理员维护的心理知识当前版本指针、启用状态和并发修订号；仅启用已登记完整专业审核的版本 |
 | 知识版本 | KnowledgeVersion | 不可覆盖的正文与来源快照；正文修订新增版本，旧版本及审核只读保留 |
 | 专业审核登记 | Professional Review Registration | 管理员为当前知识版本登记一次外部审核人、日期和依据；与录入管理员分开，不自动启用 |
-| 审计日志 | AuditLog | 登录等操作由 AOP 记录；账号、班级及知识内容维护由服务在业务事务内记录，失败时一起回滚 |
+| 公开知识条目 | Public Knowledge Entry | 启用且当前版本审核信息完整的知识版本；只有它可以进入学生检索和引用展示 |
+| 知识检索 | Knowledge Retrieval | 在公开知识条目内按中文字面词项打分取前若干条；不联网、不使用向量库或模型分类 |
+| 引用白名单 | Citation Allowlist | 模型只能引用本次检索返回的条目 ID；越界、空引用或不可解析时降级为资料原文 |
+| 知识问答 | Knowledge Q&A | 学生就一般心理知识提问；与支持性聊天共用页面但消息独立、不持久化、教师不可见 |
+| 降级回答 | Degraded Answer | 模型不可用或引用校验失败时展示的已审核原文，并明确标记而非伪装成模型回答 |
+| 审计日志 | AuditLog | 登录等操作由 AOP 记录；账号、班级、知识及求助资源维护在业务事务内记录，失败一起回滚 |
+| 求助资源 | HelpResource | 管理员核对后启用的求助渠道；修改后停用并清除核对，学生只读目录不依赖筛查同意 |
 
 ### 技术术语
 
@@ -42,7 +48,7 @@
 | 大模型服务 | LLM Service | 抽象接口，当前支持 Doubao（火山方舟）和 Mock 两种实现 |
 | 火山方舟 | Volcengine Ark | 字节跳动旗下的 AI 推理服务平台，提供豆包大模型 API |
 | JWT | JSON Web Token | 带会话版本的签名令牌；每次请求与数据库中的启用状态、角色和会话版本核对 |
-| RBAC | Role-Based Access Control | 固定角色：STUDENT 访问本人学生端；COUNSELOR 访问当前负责班级、预警和统计；ADMIN 管理账号、班级关系及知识内容 |
+| RBAC | Role-Based Access Control | 固定角色：STUDENT 访问本人学生端；COUNSELOR 访问当前负责班级、预警和统计；ADMIN 管理账号、班级关系、知识及求助资源 |
 
 ---
 
@@ -66,7 +72,8 @@ sys_user (STUDENT, 1) --- (0..1) class_student
 knowledge_article (1) --- (N) knowledge_version
 sys_user (ADMIN, 1) --- (N) knowledge_version   — 录入管理员及审核登记管理员
 
-chat_message         — 独立于评估流程
+chat_message         — 支持性对话，独立于评估流程
+knowledge_query      — 学生会话内知识问答，不落库、不写 chat_message
 config_item          — 保留历史配置；新版规则不读取旧颜色阈值
 audit_log            — AOP 及账号、班级、知识内容维护事务中的审计
 ```
@@ -180,11 +187,13 @@ T04 按记录的 `assessment_id` 精确读取来源，同一学生、任务固�
 
 #### audit_log（审计日志）
 - id: BIGINT 主键
-- user_id: BIGINT 外键
+- user_id: BIGINT，可空业务关联，当前 SQL 未声明物理外键
 - action: VARCHAR(100)
 - detail: VARCHAR(500)
 - ip: VARCHAR(50)
 - created_at: DATETIME
+
+A05 只读查询通过动作白名单及最小字段投影，不公开 detail/ip；LEFT JOIN 保留空身份和缺失账号，账号名称为当前资料。新认证日志使用成功返回身份，detail 不再保存参数；旧值不回填。复用现有表，无新迁移，详见 [操作日志](audit-logs.md)与 ADR-021。
 
 ## 教师任务与个人轮次（2026-10-16）
 
@@ -196,4 +205,12 @@ T04 按记录的 `assessment_id` 精确读取来源，同一学生、任务固�
 
 ## 知识版本与专业审核（2026-10-22）
 
-`knowledge_article (1) → (N) knowledge_version`。条目通过 `current_version` 指向唯一当前正文，`revision` 统一保护正文、审核和启停；任何正文修订都新增不可覆盖版本并自动停用，旧审核不能授权新正文。审核只对当前版本登记一次，外部审核人与录入管理员分别保存，登记后仍需显式启用。模块只提供管理员维护，启用内容尚未接入学生查询或 AI 检索。表结构、接口与验证见 [知识内容](knowledge-management.md)，决策见 ADR-018。
+`knowledge_article (1) → (N) knowledge_version`。条目通过 `current_version` 指向唯一当前正文，`revision` 统一保护正文、审核和启停；任何正文修订都新增不可覆盖版本并自动停用，旧审核不能授权新正文。审核只对当前版本登记一次，外部审核人与录入管理员分别保存，登记后仍需显式启用。表结构、接口与 A03 验证见 [知识内容](knowledge-management.md)，决策见 ADR-018。
+
+S05 只检索“启用 + 当前版本审核完整”的公开条目，最多 200 条，按本地词项取前 3 条。问答先检查 2.0 同意并以固定危机提示短路；无匹配资料时不调用模型。模型只拿到本次检索条目，返回的回答和引用 ID 中，只有属于本次检索的 ID 会成为 `sources`；越界、空引用、解析失败或模型故障时返回带 `degraded` 标记的原文。知识问答不写入 `chat_message`、报告、预警或审计，教师不可见；支持性聊天保持原加密历史。流程、接口与 42 项隔离检查见 [知识问答](knowledge-query.md)，决策见 ADR-019。
+
+## 求助目录与核对登记（2026-10-23）
+
+`help_resource` 是独立目录，不关联学生健康数据。保存名称（80 字）、联系方式（200 字）、说明（1000 字）、`enabled`、`revision`、最近核对依据（500 字）、`verified_on/by/at` 和创建更新时间。`verified_by` 是可空的 `sys_user` 外键，无级联删除；草稿无核对人，实际启用时服务验证当前管理员。
+
+新增默认停用。修改通过修订号条件更新，同时停用并将四个核对字段设 NULL；停用保留原核对供管理员参考，再启用仍需重新输入。当前只留最近资料，不提供逐次正文历史。学生 SQL 只读启用且核对完整、非未来日期的五字段投影，分页计数和结果在同一只读可重复读事务中；不查询同意、任务、班级、报告或聊天。固定紧急提示独立保留，详见 [求助资源](help-resources.md)和 ADR-020。

@@ -3,6 +3,7 @@ package com.sms.service;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.sms.common.BizException;
 import com.sms.common.ResultCode;
+import com.sms.common.enums.Role;
 import com.sms.security.UserContext;
 import org.springframework.stereotype.Component;
 
@@ -11,7 +12,7 @@ public class TeacherDataScope {
     public Long teacherId() {
         var user = UserContext.get();
         if (user == null) throw new BizException(ResultCode.UNAUTHORIZED);
-        if (!"COUNSELOR".equals(user.getRole())) throw new BizException(ResultCode.FORBIDDEN);
+        if (!Role.COUNSELOR.matches(user.getRole())) throw new BizException(ResultCode.FORBIDDEN);
         return user.getUserId();
     }
 

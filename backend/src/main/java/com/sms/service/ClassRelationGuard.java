@@ -2,6 +2,7 @@ package com.sms.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.sms.common.BizException;
+import com.sms.common.enums.Role;
 import com.sms.entity.SchoolClass;
 import com.sms.entity.User;
 import com.sms.mapper.ClassStudentMapper;
@@ -19,12 +20,12 @@ public class ClassRelationGuard {
     }
 
     public void beforeStatusChange(User user, boolean enabled) {
-        if (!enabled && "COUNSELOR".equals(user.getRole())) requireNoResponsibleClass(user.getId());
+        if (!enabled && Role.COUNSELOR.matches(user.getRole())) requireNoResponsibleClass(user.getId());
     }
 
     public void beforeRoleChange(User user, String role) {
-        if ("COUNSELOR".equals(user.getRole()) && !"COUNSELOR".equals(role)) requireNoResponsibleClass(user.getId());
-        if ("STUDENT".equals(user.getRole()) && !"STUDENT".equals(role) && students.selectById(user.getId()) != null) {
+        if (Role.COUNSELOR.matches(user.getRole()) && !Role.COUNSELOR.matches(role)) requireNoResponsibleClass(user.getId());
+        if (Role.STUDENT.matches(user.getRole()) && !Role.STUDENT.matches(role) && students.selectById(user.getId()) != null) {
             throw new BizException(400, "该学生仍属于班级，请先在班级管理中移出，再变更角色");
         }
     }

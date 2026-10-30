@@ -1,7 +1,7 @@
 package com.sms.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.sms.common.security.EncryptionUtil;
+import com.sms.utils.EncryptionUtil;
 import com.sms.entity.ChatMessage;
 import com.sms.mapper.ChatMessageMapper;
 import com.sms.service.llm.LlmService;

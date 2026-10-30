@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { getMe, getConsent } from '@/api'
+import { getCachedUser, setCachedUser, clearAuthCache, setLoginRedirect } from '@/utils/authSession'
 
 const routes = [
   { path: '/login', name: 'login', component: () => import('@/views/Login.vue') },
@@ -27,7 +28,9 @@ const routes = [
     children: [
       { path: 'users', name: 'admin-users', meta: { roles: ['ADMIN'] }, component: () => import('@/views/admin/Users.vue') },
       { path: 'classes', name: 'admin-classes', meta: { roles: ['ADMIN'] }, component: () => import('@/views/admin/Classes.vue') },
-      { path: 'knowledge', name: 'admin-knowledge', meta: { roles: ['ADMIN'] }, component: () => import('@/views/admin/Knowledge.vue') }
+      { path: 'knowledge', name: 'admin-knowledge', meta: { roles: ['ADMIN'] }, component: () => import('@/views/admin/Knowledge.vue') },
+      { path: 'resources', name: 'admin-resources', meta: { roles: ['ADMIN'] }, component: () => import('@/views/admin/Resources.vue') },
+      { path: 'audit-logs', name: 'admin-audit-logs', meta: { roles: ['ADMIN'] }, component: () => import('@/views/admin/AuditLogs.vue') }
     ]
   },
   {
@@ -54,13 +57,8 @@ const router = createRouter({
   routes
 })
 
-// 身份验证缓存（避免每次导航都请求）
-let authCache = null
-
-/** 供登出时清除缓存，防止切换用户后权限泄露 */
-export function clearAuthCache() {
-  authCache = null
-}
+// 401 时由 authSession 统一清会话并跳转，注入跳转实现避免 request.js 反向依赖 router。
+setLoginRedirect(() => router.push('/login'))
 
 router.beforeEach(async (to) => {
   if (to.path === '/login' || to.path === '/register') {
@@ -69,10 +67,10 @@ router.beforeEach(async (to) => {
 
   // 验证登录状态
   try {
-    if (authCache === null) {
-      authCache = await getMe()
+    if (getCachedUser() === null) {
+      setCachedUser(await getMe())
     }
-    const user = authCache
+    const user = getCachedUser()
 
     // 角色校验
     if (to.meta.roles && !to.meta.roles.includes(user.role)) {
@@ -92,7 +90,7 @@ router.beforeEach(async (to) => {
     return true
   } catch (e) {
     // 未登录或登录已过期
-    authCache = null
+    clearAuthCache()
     return '/login'
   }
 })

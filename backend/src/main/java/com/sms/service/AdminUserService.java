@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sms.common.BizException;
 import com.sms.common.ResultCode;
+import com.sms.utils.SqlLike;
 import com.sms.common.enums.Role;
 import com.sms.dto.AdminUserCreateRequest;
 import com.sms.entity.AuditLog;
@@ -19,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
@@ -47,7 +49,7 @@ public class AdminUserService {
                 .eq(enabled != null, User::getEnabled, enabled)
                 .orderByDesc(User::getId);
         if (StringUtils.hasText(keyword)) {
-            String term = keyword.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+            String term = SqlLike.escape(keyword.trim());
             query.and(q -> q.like(User::getUsername, term).or().like(User::getRealName, term)
                     .or().like(User::getStudentNo, term));
         }
@@ -175,7 +177,7 @@ public class AdminUserService {
     }
 
     private void validateRole(String role) {
-        if (!List.of("STUDENT", "COUNSELOR", "ADMIN").contains(role == null ? "" : role)) {
+        if (Arrays.stream(Role.values()).noneMatch(r -> r.matches(role))) {
             throw badRequest("角色只能为学生、教师或管理员");
         }
     }
