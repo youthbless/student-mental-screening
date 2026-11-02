@@ -44,7 +44,7 @@
 | 筛查轮次／批次 | 不建类，用 `batch_id` 字符串 | 除标识外无独立属性；`screening_intake` 直接以 `batch_id` 作主键 |
 | 名单快照 | 不建 Java 类 | `screening_task_student` 由 `ScreeningTaskMapper.snapshot` 直接 `INSERT…SELECT`，没有实体 |
 | 复核记录（历史） | 不建类，`RiskRecord` 只保留最近一次 | 需求是「结果与建议」，没有逐次复核正文的留存要求 |
-| 风险分级 | 独立控制—领域类 `RiskEngine` | 规则要有固定版本号，且不能与提交事务的编排混在一处 |
+| 风险分级 | 独立控制—领域类 `RiskEngine` | 规则要有固定版本号，且不能与提交事务的编排混在一处。现行输出是关注方向、安全关注、复核需求等独立维度（ADR-013），历史红黄绿不作为健康结论 |
 | 报告装配 | 静态工厂 `AssessmentViewFactory` | 只做实体到 VO 的映射，无状态、无需注入 |
 | 教师数据范围 | 独立组件 `TeacherDataScope` | 三个查询入口共用同一段可见性判断，避免各写一遍 |
 | 题目 | 值对象 `dto.Question` | 题干、选项、序号一起传输，没有标识与生命周期 |
@@ -602,7 +602,7 @@ note for Assessment "riskLevel 列保留历史颜色等级，新记录不写"
 
 | 类 | 文件 |
 | --- | --- |
-| `ScaleVue`、`RiskListVue`、`TasksVue` | `frontend/src/views/student/Scale.vue`、`views/admin/RiskList.vue`、`views/teacher/Tasks.vue` |
+| `ScaleVue`、`RiskListVue`、`TasksVue` | `frontend/src/views/student/Scale.vue`、`views/teacher/RiskList.vue`、`views/teacher/Tasks.vue` |
 | 四个 Controller | `backend/src/main/java/com/sms/controller/` 下同名文件 |
 | `ScaleService`、`RiskRecordService`、`ScreeningTaskService`、`TeacherClassService` | `backend/src/main/java/com/sms/service/` 下同名文件 |
 | `RiskEngine`、`TeacherDataScope`、两个工厂 | 同上 |
@@ -626,14 +626,14 @@ note for Assessment "riskLevel 列保留历史颜色等级，新记录不写"
 | 追问 | 回答要点 |
 | --- | --- |
 | 为什么实体之间没有对象关联？ | 扁平实体加手写 SQL 联查，避免懒加载与序列化环路；关系由外键和查询条件表达 |
-| 风险等级为什么不由模型给？ | 分级由固定版本规则计算，模型只生成摘要与建议，安全提示不能被模型覆盖 |
+| 筛查结论为什么不由模型给？ | 关注方向、安全关注和复核需求由固定版本规则计算（ADR-013），不是红黄绿健康结论；模型只生成摘要与建议，不能覆盖规则 |
 | 为什么报告和预警表没有外键？ | 保留来源 ID 便于历史报告追溯，一致性由业务流程与唯一索引保证，不靠级联删除 |
 
 ## 10 未覆盖与需自行核实
 
 | 项 | 现状 | 处理建议 |
 | --- | --- | --- |
-| `RiskLevel` 枚举 | 仍保留 GREEN／YELLOW／RED，仅看板统计沿用 | 论文别写「当前预警分级为红黄绿」，会与代码矛盾 |
+| `RiskLevel` 枚举 | 仍保留 GREEN／YELLOW／RED，仅历史看板沿用 | 论文别写「当前预警分级为红黄绿」；现行见 ADR-013 与 [总架构说明](architecture-overview.md) |
 | `severity` 取值个数 | 代码返回 5 档（含 `MODERATELY_SEVERE`），建表脚本注释只列 4 档 | 以代码为准，注释属待修项 |
 | 角色校验方式 | `Role` 枚举存在，鉴权实际用字符串比较 | 写「基于角色的访问控制」即可，别写「用枚举统一管理角色」 |
 | 事务与锁 | 三处行锁顺序已在方法规约给出，未做并发压测 | 要写并发章节需自己跑测试取数，不能引用本文结论当实验结果 |
