@@ -15,3 +15,7 @@
 ### 工作交接
 
 每次开展项目工作前阅读 `docs/agent.md`；结束或暂停时在该文件追加本次交接，记录实际变更、验证、未完成事项和下一步。
+
+### 文档索引
+
+模块说明、历史审查和现行入口见 `docs/README.md`。`docs/architecture-overview.md`、`docs/adr.md`、`docs/class-design.md` 保持独立，不并入角色章节。
