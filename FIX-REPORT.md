@@ -12,7 +12,7 @@
 | # | 问题 | 文件 | 修复方式 |
 |---|------|------|----------|
 | 1 | `.env` 包含真实密钥 | `.env` | 替换为占位符，需用户自行生成 |
-| 2 | 数据库密码 `123456` | `.env` | 替换为强密码占位符 |
+| 2 | 数据库密码（具体值已从本文删除，须轮换 `DB_PASSWORD`） | `.env` | 替换为强密码占位符 |
 | 3 | MySQL 禁用 SSL | `application.yml` | 启用 `useSSL=true&requireSSL=true` |
 | 4 | 审计日志记录密码 | `AuditLogAspect.java` | 检测敏感字段并脱敏 |
 | 5 | 敏感信息存 localStorage | `user.js` | 改用 sessionStorage + 最小化存储 |
