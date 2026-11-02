@@ -19,6 +19,8 @@ import com.sms.mapper.AssessmentMapper;
 import com.sms.mapper.RiskRecordMapper;
 import com.sms.mapper.ScaleRecordMapper;
 import com.sms.mapper.UserMapper;
+import com.sms.utils.EncryptionKeys;
+import com.sms.utils.EncryptionUtil;
 import com.sms.service.llm.AnalysisResult;
 import com.sms.service.llm.FallbackTemplates;
 import com.sms.service.llm.LlmService;
@@ -52,6 +54,7 @@ public class ScaleService {
     private final ScreeningIntakeService intakeService;
     /** 量表提交的落库事务（READ_COMMITTED，与拆分前的 @Transactional 口径一致）。 */
     private final TransactionTemplate submitTx;
+    private final EncryptionKeys encryptionKeys;
 
     public ScaleService(ScaleRecordMapper scaleRecordMapper,
                         AssessmentMapper assessmentMapper,
@@ -60,7 +63,8 @@ public class ScaleService {
                         RiskEngine riskEngine,
                         LlmService llmService,
                         UserMapper userMapper, ScreeningTaskService taskService, ScreeningIntakeService intakeService,
-                        TransactionTemplate transactionTemplate) {
+                        TransactionTemplate transactionTemplate,
+                        EncryptionKeys encryptionKeys) {
         this.scaleRecordMapper = scaleRecordMapper;
         this.assessmentMapper = assessmentMapper;
         this.riskRecordMapper = riskRecordMapper;
@@ -72,6 +76,7 @@ public class ScaleService {
         this.intakeService = intakeService;
         this.submitTx = transactionTemplate;
         this.submitTx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.encryptionKeys = encryptionKeys;
     }
 
     public List<Question> questions(String scaleType) {
@@ -125,8 +130,8 @@ public class ScaleService {
             assessmentMapper.update(new LambdaUpdateWrapper<Assessment>()
                     .eq(Assessment::getId, committed.assessment().getId())
                     .eq(Assessment::getUserId, userId)
-                    .set(Assessment::getAiSummary, ai.getSummary())
-                    .set(Assessment::getAiSuggestion, ai.getSuggestion()));
+                    .set(Assessment::getAiSummary, encryptionKeys.encryptForUser(ai.getSummary(), userId))
+                    .set(Assessment::getAiSuggestion, encryptionKeys.encryptForUser(ai.getSuggestion(), userId)));
         } catch (DataAccessException e) {
             log.warn("报告 AI 文本补写失败，assessmentId={}，返回已保存的兜底内容", committed.assessment().getId());
             return;
@@ -171,7 +176,8 @@ public class ScaleService {
         record.setBatchId(batchId);
         record.setScaleType(type.name());
         record.setQuestionnaireVersion(ScaleCatalog.VERSION);
-        record.setAnswers(JSONUtil.toJsonStr(answers));
+        String plainAnswers = JSONUtil.toJsonStr(answers);
+        record.setAnswers(encryptionKeys.encryptForUser(plainAnswers, userId));
         record.setTotalScore(totalScore);
         record.setSeverity(severity);
         record.setCreatedAt(LocalDateTime.now());
@@ -180,6 +186,7 @@ public class ScaleService {
         } catch (DuplicateKeyException e) {
             throw new BizException(ResultCode.BAD_REQUEST.getCode(), "本轮已提交该量表，请勿重复提交");
         }
+        record.setAnswers(plainAnswers);
 
         // 只使用当前轮次的完整作答；新报告使用已标明的新版本，旧报告本身不重算。
         List<ScaleRecord> sources = new ArrayList<>(); sources.add(record);
@@ -207,11 +214,15 @@ public class ScaleService {
         assessment.setReviewReasons(JSONUtil.toJsonStr(decision.reviewReasons()));
         assessment.setIntakeSnapshot(JSONUtil.toJsonStr(java.util.Map.of("duration",intake.getDuration(),
                 "impact",intake.getImpact(),"helpSeeking",intake.getHelpSeeking())));
-        assessment.setAiSummary(initialAi.getSummary());
-        assessment.setAiSuggestion(initialAi.getSuggestion());
+        String summary = initialAi.getSummary();
+        String suggestion = initialAi.getSuggestion();
+        assessment.setAiSummary(encryptionKeys.encryptForUser(summary, userId));
+        assessment.setAiSuggestion(encryptionKeys.encryptForUser(suggestion, userId));
         // 新报告不写旧颜色等级，避免混入历史颜色分布。
         assessment.setCreatedAt(LocalDateTime.now());
         assessmentMapper.insert(assessment);
+        assessment.setAiSummary(summary);
+        assessment.setAiSuggestion(suggestion);
 
         if (decision.reviewRequired()) {
             RiskRecord pending = getPendingRisk(userId,batchId);
@@ -271,10 +282,25 @@ public class ScaleService {
     }
 
     private List<ScaleRecord> batchRecords(Long userId, String batchId) {
-        return scaleRecordMapper.selectList(new LambdaQueryWrapper<ScaleRecord>()
+        List<ScaleRecord> rows = scaleRecordMapper.selectList(new LambdaQueryWrapper<ScaleRecord>()
                 .eq(ScaleRecord::getUserId, userId)
                 .eq(ScaleRecord::getBatchId, batchId)
                 .orderByAsc(ScaleRecord::getId));
+        for (ScaleRecord row : rows) {
+            row.setAnswers(plainAnswers(row, userId));
+        }
+        return rows;
+    }
+
+    /** 旧明文作答原样使用；密文必须能用该学生的密钥解开，避免把损坏数据当成空作答。 */
+    private String plainAnswers(ScaleRecord row, Long userId) {
+        Long owner = row.getUserId() != null ? row.getUserId() : userId;
+        try {
+            return encryptionKeys.decryptForUser(row.getAnswers(), owner);
+        } catch (EncryptionUtil.DecryptionException e) {
+            log.warn("作答记录解密失败");
+            throw new BizException(500, "作答记录无法解密，请联系管理员核对加密密钥");
+        }
     }
 
     private String normalizeBatchId(String batchId) {

@@ -16,6 +16,15 @@ public final class FallbackTemplates {
                 + "你最近是不是感觉有些辛苦？可以多和我聊聊，我在听。";
     }
 
+    /**
+     * 共情聊天与知识问答共用的固定安全提示。由关键词命中后直接返回，不经过模型。
+     */
+    public static String empathyCrisis() {
+        return "你刚才的描述可能涉及人身安全风险。请先确保自己处于安全环境，立即联系身边可信任的人、"
+                + "辅导员或学校心理中心；如果存在立即危险，请拨打 110 或 120，或前往就近急诊。"
+                + "全国心理援助热线：12356。这是固定安全提示，不是 AI 诊断，也不能替代紧急救助。";
+    }
+
     public static AnalysisResult analyzeFallback(String scaleType, int totalScore) {
         AnalysisResult r = new AnalysisResult();
         String name = "GAD-7".equals(scaleType) ? "焦虑" : "抑郁";

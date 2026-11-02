@@ -66,7 +66,7 @@ async function loadScript(path, options = {}) {
   const unmounted = []
   const navigations = []
   const sessionStorage = options.storage ?? storage()
-  const apiNames = ['login', 'register', 'logout', 'getMe', 'getConsent', 'agreeConsent', 'withdrawConsent',
+  const apiNames = ['login', 'register', 'getRegistrationStatus', 'logout', 'getMe', 'getConsent', 'agreeConsent', 'withdrawConsent',
     'getAssessments', 'getLatestAssessment', 'getAssessment', 'getScaleQuestions', 'submitScale',
     'getScreeningBatch', 'getChatHistory', 'sendChat', 'clearChatHistory', 'askKnowledge', 'searchKnowledge',
     'getAdminUsers', 'createAdminUser', 'setAdminUserRole', 'setAdminUserStatus', 'resetAdminUserPassword',
@@ -92,7 +92,7 @@ async function loadScript(path, options = {}) {
     vue: { ...vue, onMounted: (callback) => mounted.push(callback), onBeforeUnmount: (callback) => unmounted.push(callback) },
     'vue-router': { useRouter: () => router, useRoute: () => options.route ?? { path: '/student/tasks/42/scale', params: { taskId: '42' } },
       createRouter: (config) => { router.routes = config.routes; return router }, createWebHistory: () => ({}) },
-    '@element-plus/icons-vue': { Refresh: {}, User: {}, Lock: {} },
+    '@element-plus/icons-vue': { Refresh: {}, User: {}, Lock: {}, UserFilled: {}, Postcard: {} },
     echarts: { init: () => ({ setOption() {}, dispose() {}, resize() {} }) },
     '@/api': api,
     '@/utils/screening': screening,
@@ -534,6 +534,36 @@ test('预警依据区分未提交安全项、零分、未触发及未知版本',
   assert.equal(ui.safetyText({evidenceStatus:'UNAVAILABLE'}),'依据未记录')
   const sources=ui.evidenceSources({phq9Score:0,phq9Severity:'NONE',phq9CutoffHit:false,reviewCutoff:10})
   assert.match(sources[0].score,/0 分/);assert.equal(sources[1].score,'当时未提交');assert.equal(sources[1].cutoff,'—')
+})
+
+test('登录页默认不露出注册入口，仅在开放注册时显示', async () => {
+  const closed = await loadScript('views/Login.vue', { api: { getRegistrationStatus: async () => ({ enabled: false }) } })
+  await closed.mount()
+  assert.equal(closed.bindings.registrationEnabled.value, false)
+  const failed = await loadScript('views/Login.vue', { api: { getRegistrationStatus: async () => { throw new Error('down') } } })
+  await failed.mount()
+  assert.equal(failed.bindings.registrationEnabled.value, false)
+  const open = await loadScript('views/Login.vue', { api: { getRegistrationStatus: async () => ({ enabled: true }) } })
+  await open.mount()
+  assert.equal(open.bindings.registrationEnabled.value, true)
+  const source = await readFile(new URL('../src/views/Login.vue', import.meta.url), 'utf8')
+  assert.match(source, /v-if="registrationEnabled"/)
+})
+
+test('关闭自助注册时注册页不提交账号', async () => {
+  let called = 0
+  const closed = await loadScript('views/Register.vue', { api: {
+    getRegistrationStatus: async () => ({ enabled: false }),
+    register: async () => { called += 1; return { user: { id: 1, role: 'STUDENT' } } }
+  } })
+  await closed.mount()
+  assert.equal(closed.bindings.registrationEnabled.value, false)
+  closed.bindings.form.username = 'student'
+  closed.bindings.form.password = 'StudentPass123!'
+  closed.bindings.form.realName = '学生'
+  closed.bindings.form.studentNo = '20260001'
+  await closed.bindings.onSubmit()
+  assert.equal(called, 0)
 })
 
 test('管理员与教师登录后进入各自职责首页', async () => {

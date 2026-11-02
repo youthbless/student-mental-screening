@@ -4,6 +4,8 @@ import com.sms.common.BizException;
 import com.sms.dto.ScreeningIntakeRequest;
 import com.sms.entity.*;
 import com.sms.mapper.*;
+import com.sms.utils.EncryptionKeys;
+import com.sms.utils.EncryptionUtil;
 import com.sms.vo.StudentTaskVO;
 import org.junit.jupiter.api.*;
 import org.mockito.ArgumentCaptor;
@@ -22,7 +24,7 @@ class ScreeningIntakeServiceTest {
         var users=mock(UserMapper.class);var u=new User();u.setRole("STUDENT");when(users.selectForUpdate(7L)).thenReturn(u);
         task=new StudentTaskVO();task.setId(42L);task.setBatchId("fixed");
         when(tasks.studentTask(7L,42L)).thenReturn(task);
-        service=new ScreeningIntakeService(rows,tasks,users,consent,"intake-unit-test-key");
+        service=new ScreeningIntakeService(rows,tasks,users,consent,EncryptionKeys.forTests("intake-unit-test-key"));
     }
     private ScreeningIntakeRequest req() {
         var r=new ScreeningIntakeRequest();r.setAdultConfirmed(true);r.setShareSummary(false);return r;
@@ -39,6 +41,17 @@ class ScreeningIntakeServiceTest {
         var saved=ArgumentCaptor.forClass(ScreeningIntake.class);verify(rows).insert(saved.capture());
         assertTrue(saved.getValue().getNarrative().startsWith("v1:"));assertFalse(saved.getValue().getNarrative().contains(r.getNarrative()));
         assertEquals(r.getNarrative(),v.getNarrative());assertEquals(7L,saved.getValue().getUserId());assertEquals(42L,saved.getValue().getTaskId());
+        assertThrows(EncryptionUtil.DecryptionException.class,
+                () -> EncryptionKeys.forTests("intake-unit-test-key").decryptForUser(saved.getValue().getNarrative(), 8L));
+    }
+    @Test void legacyPlaintextAndUnboundCiphertextStillRead() {
+        var plain=new ScreeningIntake(); plain.setUserId(7L); plain.setNarrative("旧的明文自述");
+        when(rows.selectById("fixed")).thenReturn(plain);
+        assertEquals("旧的明文自述", service.get(7L,42L).getNarrative());
+        var legacy=new ScreeningIntake(); legacy.setUserId(7L);
+        legacy.setNarrative(EncryptionUtil.encrypt("旧密文自述", EncryptionUtil.deriveKey("intake-unit-test-key")));
+        when(rows.selectById("fixed")).thenReturn(legacy);
+        assertEquals("旧密文自述", service.get(7L,42L).getNarrative());
     }
     @Test void adultDeclarationIsRequiredWithoutCollectingBirthDate() {
         var r=req();r.setAdultConfirmed(false);

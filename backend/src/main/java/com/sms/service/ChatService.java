@@ -1,15 +1,15 @@
 package com.sms.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.sms.utils.EncryptionKeys;
 import com.sms.utils.EncryptionUtil;
 import com.sms.entity.ChatMessage;
 import com.sms.mapper.ChatMessageMapper;
+import com.sms.service.llm.FallbackTemplates;
 import com.sms.service.llm.LlmService;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import javax.crypto.SecretKey;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -28,27 +28,30 @@ public class ChatService {
     private final ChatMessageMapper chatMessageMapper;
     private final LlmService llmService;
     private final ConsentService consentService;
-    private final SecretKey encryptionKey;
+    private final EncryptionKeys encryptionKeys;
 
     public ChatService(ChatMessageMapper chatMessageMapper,
                        LlmService llmService,
                        ConsentService consentService,
-                       @Value("${sms.encryption.key}") String encryptionKeyStr) {
+                       EncryptionKeys encryptionKeys) {
         this.chatMessageMapper = chatMessageMapper;
         this.llmService = llmService;
         this.consentService = consentService;
-        this.encryptionKey = EncryptionUtil.deriveKey(encryptionKeyStr);
+        this.encryptionKeys = encryptionKeys;
     }
 
     public String send(Long userId, String content) {
         consentService.requireAgreed(userId);
-        // 保存用户消息（加密存储）
-        ChatMessage userMsg = new ChatMessage();
-        userMsg.setUserId(userId);
-        userMsg.setRole("USER");
-        userMsg.setContent(EncryptionUtil.encrypt(content, encryptionKey));
-        userMsg.setCreatedAt(LocalDateTime.now());
-        chatMessageMapper.insert(userMsg);
+        // 与知识问答相同的关键词先于模型执行。产品若以后要把命中结果做成教师待办，须另定规则后再接入；
+        // 这里不自动创建教师预警，也不让模型判断风险。
+        if (CrisisKeywords.matches(content)) {
+            String reply = FallbackTemplates.empathyCrisis();
+            saveMessage(userId, "USER", content);
+            saveMessage(userId, "ASSISTANT", reply);
+            return reply;
+        }
+        // 保存用户消息（加密存储，密文绑定用户）
+        ChatMessage userMsg = saveMessage(userId, "USER", content);
 
         // 查询对话历史（仅加载 LLM 所需的最近 N 条，减少不必要的 I/O 和解密开销）
         List<ChatMessage> dbHistory = chatMessageMapper.selectList(new LambdaQueryWrapper<ChatMessage>()
@@ -63,20 +66,24 @@ public class ChatService {
         Long currentMsgId = userMsg.getId();
         List<LlmService.ChatMessage> history = dbHistory.stream()
                 .filter(m -> !m.getId().equals(currentMsgId))
-                .map(m -> new LlmService.ChatMessage(m.getRole(), decryptContent(m.getContent())))
+                .map(m -> new LlmService.ChatMessage(m.getRole(), decryptContent(m.getContent(), m.getUserId())))
                 .collect(Collectors.toList());
 
         // 调用 LLM（带上历史，限制条数）
         String reply = llmService.empathyReply(userId, content, history);
 
-        // 保存 AI 回复（加密存储）
-        ChatMessage assistantMsg = new ChatMessage();
-        assistantMsg.setUserId(userId);
-        assistantMsg.setRole("ASSISTANT");
-        assistantMsg.setContent(EncryptionUtil.encrypt(reply, encryptionKey));
-        assistantMsg.setCreatedAt(LocalDateTime.now());
-        chatMessageMapper.insert(assistantMsg);
+        saveMessage(userId, "ASSISTANT", reply);
         return reply;
+    }
+
+    private ChatMessage saveMessage(Long userId, String role, String plaintext) {
+        ChatMessage message = new ChatMessage();
+        message.setUserId(userId);
+        message.setRole(role);
+        message.setContent(encryptionKeys.encryptForUser(plaintext, userId));
+        message.setCreatedAt(LocalDateTime.now());
+        chatMessageMapper.insert(message);
+        return message;
     }
 
     /**
@@ -97,7 +104,7 @@ public class ChatService {
         List<ChatMessage> list = new ArrayList<>(chatMessageMapper.selectList(query));
         Collections.reverse(list);
         // 解密后返回
-        list.forEach(m -> m.setContent(decryptContent(m.getContent())));
+        list.forEach(m -> m.setContent(decryptContent(m.getContent(), m.getUserId())));
         return list;
     }
 
@@ -117,21 +124,13 @@ public class ChatService {
     }
 
     /**
-     * 解密内容，失败时返回友好提示
+     * 解密内容。无版本前缀的旧明文原样返回；失败时不把异常正文写入日志。
      */
-    private String decryptContent(String encrypted) {
-        if (encrypted == null || encrypted.isEmpty()) {
-            return encrypted;
-        }
-        // 判断是否为加密格式
-        if (!EncryptionUtil.isEncrypted(encrypted)) {
-            // 非加密数据（旧数据或明文），直接返回
-            return encrypted;
-        }
+    private String decryptContent(String encrypted, Long userId) {
         try {
-            return EncryptionUtil.decrypt(encrypted, encryptionKey);
+            return encryptionKeys.decryptForUser(encrypted, userId);
         } catch (EncryptionUtil.DecryptionException e) {
-            log.warn("聊天记录解密失败: {}", e.getMessage());
+            log.warn("聊天记录解密失败");
             return "「此消息无法解密，可能使用了不同的加密密钥」";
         }
     }

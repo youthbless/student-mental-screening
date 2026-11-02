@@ -43,8 +43,15 @@ llm:
 sms:
   cookie:
     secure: ${SMS_COOKIE_SECURE:true}
+  # 学生自助注册默认关闭。本机演示需要注册页时设置 SMS_REGISTRATION_ENABLED=true。
+  registration:
+    enabled: ${SMS_REGISTRATION_ENABLED:false}
   encryption:
     key: "${ENCRYPTION_KEY}"
+    # v1 固定对应 ENCRYPTION_KEY。轮换时保留旧种子，新种子写入 ENCRYPTION_KEY_V2，再把 active-version 改为 v2。
+    active-version: ${ENCRYPTION_ACTIVE_VERSION:v1}
+    keys:
+      v2: ${ENCRYPTION_KEY_V2:}
   cors:
     origins: ${CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
 

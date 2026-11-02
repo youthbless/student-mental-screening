@@ -39,6 +39,20 @@ class StartupConfigValidatorTest {
     }
 
     @Test
+    void v2RequiresItsOwnKeyAndDoesNotEchoTheValue() {
+        assertDoesNotThrow(() -> new StartupConfigValidator(valid()
+                .withProperty("sms.encryption.active-version", "v2")
+                .withProperty("sms.encryption.keys.v2", "v".repeat(32))).run());
+        IllegalStateException missing = assertThrows(IllegalStateException.class,
+                () -> new StartupConfigValidator(valid().withProperty("sms.encryption.active-version", "v2")).run());
+        assertFalse(missing.getMessage().contains("e".repeat(32)));
+        String shortKey = "v".repeat(31);
+        IllegalStateException tooShort = assertThrows(IllegalStateException.class,
+                () -> new StartupConfigValidator(valid().withProperty("sms.encryption.keys.v2", shortKey)).run());
+        assertFalse(tooShort.getMessage().contains(shortKey));
+    }
+
+    @Test
     void rejectsMissingDatabasePasswordAndMissingRealModelKey() {
         assertThrows(IllegalStateException.class,
                 () -> new StartupConfigValidator(valid().withProperty("spring.datasource.password", "")).run());

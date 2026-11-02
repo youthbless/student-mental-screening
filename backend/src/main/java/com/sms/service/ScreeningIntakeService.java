@@ -2,15 +2,14 @@ package com.sms.service;
 
 import com.sms.common.*;
 import com.sms.common.enums.Role;
+import com.sms.utils.EncryptionKeys;
 import com.sms.utils.EncryptionUtil;
 import com.sms.dto.ScreeningIntakeRequest;
 import com.sms.entity.*;
 import com.sms.mapper.*;
 import com.sms.vo.ScreeningIntakeVO;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
-import javax.crypto.SecretKey;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -20,16 +19,16 @@ public class ScreeningIntakeService {
     private final ScreeningTaskService tasks;
     private final UserMapper users;
     private final ConsentService consent;
-    private final SecretKey key;
+    private final EncryptionKeys keys;
     private static final Set<String> DURATIONS=Set.of("NOT_PROVIDED","DECLINED","UNSURE","NO_DISTRESS",
             "UNDER_TWO_WEEKS","TWO_WEEKS_TO_MONTH","ONE_TO_THREE_MONTHS","OVER_THREE_MONTHS");
     private static final Set<String> IMPACTS=Set.of("NOT_PROVIDED","DECLINED","UNSURE","NONE","MILD","MODERATE","SEVERE");
     private static final Set<String> HELP=Set.of("NOT_PROVIDED","DECLINED","UNSURE","YES","NO");
 
     public ScreeningIntakeService(ScreeningIntakeMapper intakes,ScreeningTaskService tasks,UserMapper users,
-            ConsentService consent,@Value("${sms.encryption.key}") String key) {
+            ConsentService consent, EncryptionKeys keys) {
         this.intakes=intakes; this.tasks=tasks; this.users=users; this.consent=consent;
-        this.key=EncryptionUtil.deriveKey(key);
+        this.keys=keys;
     }
 
     public ScreeningIntakeVO get(Long userId,Long taskId) {
@@ -52,7 +51,7 @@ public class ScreeningIntakeService {
         if (req.getShareSummary()==null || (req.getNarrative()!=null && req.getNarrative().length()>500)) throw new BizException(400,"补充信息格式不正确");
         ScreeningIntake row=new ScreeningIntake(); row.setBatchId(task.getBatchId()); row.setTaskId(taskId); row.setUserId(userId);
         String text=req.getNarrative()==null?"":req.getNarrative().trim();
-        row.setNarrative(text.isEmpty()?null:EncryptionUtil.encrypt(text,key));
+        row.setNarrative(text.isEmpty()?null:keys.encryptForUser(text,userId));
         row.setDuration(choice(req.getDuration(),DURATIONS)); row.setImpact(choice(req.getImpact(),IMPACTS));
         row.setHelpSeeking(choice(req.getHelpSeeking(),HELP)); row.setAdultConfirmed(true); row.setShareSummary(req.getShareSummary());
         row.setRuleVersion(RiskEngine.VERSION); row.setCreatedAt(existing==null?LocalDateTime.now():existing.getCreatedAt());
@@ -90,9 +89,17 @@ public class ScreeningIntakeService {
         if (!choices.contains(value)) throw new BizException(400,"补充信息选项不正确");
         return value;
     }
+    private String narrativeOf(ScreeningIntake row) {
+        if (row==null || row.getNarrative()==null) return "";
+        try {
+            return keys.decryptForUser(row.getNarrative(), row.getUserId());
+        } catch (EncryptionUtil.DecryptionException e) {
+            throw new BizException(500,"补充信息无法解密，请联系管理员核对加密密钥");
+        }
+    }
     private ScreeningIntakeVO view(ScreeningIntake row,boolean locked) {
         var vo=new ScreeningIntakeVO(); vo.setLocked(locked); vo.setSaved(row!=null);
-        vo.setNarrative(row==null || row.getNarrative()==null?"":EncryptionUtil.decrypt(row.getNarrative(),key));
+        vo.setNarrative(narrativeOf(row));
         vo.setDuration(row==null?"NOT_PROVIDED":row.getDuration()); vo.setImpact(row==null?"NOT_PROVIDED":row.getImpact());
         vo.setHelpSeeking(row==null?"NOT_PROVIDED":row.getHelpSeeking()); vo.setShareSummary(row!=null && Boolean.TRUE.equals(row.getShareSummary()));
         vo.setAdultConfirmed(row!=null && Boolean.TRUE.equals(row.getAdultConfirmed())); vo.setRuleVersion(row==null?RiskEngine.VERSION:row.getRuleVersion());

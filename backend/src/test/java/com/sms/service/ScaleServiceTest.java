@@ -12,6 +12,8 @@ import com.sms.mapper.*;
 import com.sms.service.llm.FallbackTemplates;
 import com.sms.service.llm.AnalysisResult;
 import com.sms.service.llm.LlmService;
+import com.sms.utils.EncryptionKeys;
+import com.sms.utils.EncryptionUtil;
 import com.sms.vo.AssessmentVO;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
@@ -33,6 +35,7 @@ import static org.mockito.Mockito.*;
 
 class ScaleServiceTest {
     private static final String BATCH = "123e4567-e89b-42d3-a456-426614174000";
+    private static final String KEY = "scale-unit-test-encryption-key-32b!!";
     private ScaleRecordMapper scales;
     private AssessmentMapper assessments;
     private RiskRecordMapper risks;
@@ -75,7 +78,8 @@ class ScaleServiceTest {
         intake.setDuration("NOT_PROVIDED"); intake.setImpact("NOT_PROVIDED"); intake.setHelpSeeking("NOT_PROVIDED");
         lenient().when(intakes.requireSaved(7L,BATCH)).thenReturn(intake);
         service = new ScaleService(scales, assessments, risks, consent,
-                new RiskEngine(), llm, users, tasks, intakes, passthroughTransactionTemplate());
+                new RiskEngine(), llm, users, tasks, intakes, passthroughTransactionTemplate(),
+                EncryptionKeys.forTests(KEY));
         User student = new User(); student.setRole("STUDENT");
         lenient().when(users.selectOne(any())).thenReturn(student);
         lenient().when(scales.selectList(any())).thenReturn(List.of());
@@ -169,6 +173,39 @@ class ScaleServiceTest {
         assertTrue(result.getAiSummary().contains("自伤"));
         assertFalse(result.getAiSummary().contains("平稳"));
         verifyNoInteractions(llm);
+    }
+
+    @Test
+    void answersAndAiTextAreEncryptedForTheStudentAndLegacyCiphertextStillScores() {
+        EncryptionKeys keys = EncryptionKeys.forTests(KEY);
+        ScaleRecord other = record(99L, "GAD7", List.of(3, 3, 3, 3, 3, 0, 0));
+        String plainOther = other.getAnswers();
+        other.setAnswers(keys.encryptForUser(plainOther, 7L));
+        when(scales.selectList(any())).thenReturn(List.of(other));
+        when(scales.insert(any(ScaleRecord.class))).thenAnswer(inv -> {
+            ScaleRecord row = inv.getArgument(0);
+            assertTrue(row.getAnswers().startsWith("v1:"));
+            assertFalse(row.getAnswers().contains("[0"));
+            assertEquals(JSONUtil.toJsonStr(Collections.nCopies(9, 0)), keys.decryptForUser(row.getAnswers(), 7L));
+            assertThrows(EncryptionUtil.DecryptionException.class, () -> keys.decryptForUser(row.getAnswers(), 8L));
+            row.setId(101L);
+            return 1;
+        });
+        when(assessments.insert(any(Assessment.class))).thenAnswer(inv -> {
+            Assessment row = inv.getArgument(0);
+            assertTrue(row.getAiSummary().startsWith("v1:"));
+            assertTrue(row.getAiSuggestion().startsWith("v1:"));
+            assertFalse(row.getAiSummary().contains("筛查"));
+            row.setId(201L);
+            return 1;
+        });
+
+        AssessmentVO result = service.submit(7L, request("PHQ9", Collections.nCopies(9, 0)));
+
+        assertTrue(result.getReviewRequired());
+        assertTrue(result.getRiskReason().contains("总分 15"));
+        assertTrue(result.getAiSummary().contains("筛查"));
+        assertFalse(result.getAiSummary().startsWith("v1:"));
     }
 
     @Test
