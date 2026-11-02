@@ -29,13 +29,15 @@
 **行号**: L6, L10, L14, L21
 
 ```
-DB_PASSWORD=123456
-JWT_SECRET=un3ji29P+CsFhgohJS8PNL+zD72PeRMocksCpoCfPf0=
-ENCRYPTION_KEY=rnQREHUlUE6KWOlHYowhTxwSlAPmuGDlHbnaSNaw/5A=
-DOUBAO_API_KEY=ark-d4264b61-cb0c-435a-95d1-b1f4762d17c9-39986
+DB_PASSWORD=<REDACTED>
+JWT_SECRET=<REDACTED>
+ENCRYPTION_KEY=<REDACTED>
+DOUBAO_API_KEY=<REDACTED>
 ```
 
-**问题**: `.env` 文件虽然已加入 `.gitignore`，但当前版本的 `.env` 包含真实的 JWT 签名密钥、AES 加密密钥和火山方舟 API Key。若 `.gitignore` 规则曾被修改或仓库曾被 fork，这些密钥会直接泄露。此外，`DB_PASSWORD=123456` 是极其简单的密码。
+**泄露处理**: 2026-09-30 的检查曾在这里记下 `DB_PASSWORD`、`JWT_SECRET`、`ENCRYPTION_KEY`、`DOUBAO_API_KEY` 的真实取值。原文已全部删除，只保留环境变量名。这些值必须视为已经泄露并立即轮换。用旧 `ENCRYPTION_KEY` 加密的数据需要重新加密，或另行制定恢复方案。
+
+**问题**: `.env` 文件虽然已加入 `.gitignore`，但检查当时的 `.env` 包含真实的 JWT 签名密钥、AES 加密密钥和火山方舟 API Key。若 `.gitignore` 规则曾被修改或仓库曾被 fork，这些密钥会直接泄露。此外，当时记录的 `DB_PASSWORD` 是极其简单的密码（原值已删除）。
 
 **建议**:
 1. 立即轮换所有已泄露的密钥（重新生成 JWT_SECRET、ENCRYPTION_KEY、DOUBAO_API_KEY）
@@ -45,12 +47,12 @@ DOUBAO_API_KEY=ark-d4264b61-cb0c-435a-95d1-b1f4762d17c9-39986
 
 ---
 
-#### 🔴 [高危-2] 数据库密码 `123456` 过于简单
+#### 🔴 [高危-2] 数据库密码过于简单（原值已删除）
 
 **文件**: `.env` (L6)
-**值**: `DB_PASSWORD=123456`
+**值**: `DB_PASSWORD=<REDACTED>`
 
-**问题**: 数据库使用 `root` 账户 + 极弱密码 `123456`，一旦数据库端口暴露，攻击者可轻易获取全部数据（含加密的聊天记录、学生心理数据等敏感信息）。
+**问题**: 数据库使用 `root` 账户，且当时写入本文的密码极弱（原值已删除，须视为已泄露并轮换）。一旦数据库端口暴露，攻击者可轻易获取全部数据（含加密的聊天记录、学生心理数据等敏感信息）。
 
 **建议**:
 1. 立即更换为强密码（至少 16 位，含大小写字母、数字、特殊字符）

@@ -304,3 +304,11 @@
 - 数据影响：无数据库、无配置、无 RiskEngine / ScaleService 改动。`frontend/node_modules` 与 `frontend/dist` 为本地安装和构建产物，不入库。`code-review-frontend.md` 仍引用 2026-09-30 审查时的 `views/admin` 路径，按历史记录保留。
 - 未完成事项：未做浏览器端到端点击；未重跑后端测试。
 - 下一步：合并后若目录再变，同步总架构说明第 4 节与类设计源文件表。
+
+### 2026-11-02：删除已提交文档中的真实密钥
+
+- 完成：`security-check.md` 里 2026-09-30 检查记下的数据库密码、JWT 签名密钥、加密种子和豆包 API Key 已改为 `<REDACTED>`，并写明这些值必须视为已泄露、必须轮换；旧 `ENCRYPTION_KEY` 下的数据需要重新加密或另行规划恢复。`FIX-REPORT.md` 里重复写出的数据库密码原值已删除。全库检索后，这四项真实取值没有出现在其他已跟踪的 Markdown、配置或注释中。`.env.example` 仍只有空占位。`.gitignore` 在原有 `.env`、`.env.local`、`.env.production` 之外，补上 `.env.*`（仍跟踪 `.env.example`）、常见私钥与证书文件名、凭据文件，以及 Spring 的 `application-local.yml`。
+- 验证：按环境变量赋值、方舟 Key 形态和长随机串扫描已跟踪文本，确认这四项原值不再出现；`git check-ignore` 确认 `.env` 及常见变体被忽略，`.env.example` 仍可跟踪。未运行应用或测试，未连接数据库，未轮换任何密钥。
+- 数据影响：只改文档和 `.gitignore`。历史提交里仍可能保留旧取值，所以轮换必须由环境负责人完成。本次没有连接数据库，也没有重新加密已有数据。
+- 未完成事项：`DB_PASSWORD`、`JWT_SECRET`、`ENCRYPTION_KEY`、`DOUBAO_API_KEY` 的轮换，以及旧密文的重新加密或恢复方案，均未执行。
+- 下一步：合并后由负责人轮换上述四项，并处理依赖旧加密种子的数据。
