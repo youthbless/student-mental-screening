@@ -295,3 +295,12 @@
 - 验证：提交前核对工作区和远程；此前本版本后端 226 项测试、前端 87 项测试及前端构建通过。未在本次重复运行数据库、浏览器或真实模型验证。
 - 数据影响：未操作业务数据库；Git 提交和推送不执行数据库迁移。
 - 未完成事项及下一步：推送结果以 Git 远程实际状态为准；浏览器端到端及真实数据库故障注入尚未验证。
+
+### 2026-11-02：ADR-004 标明被取代，补总架构图，教师页迁出 admin
+
+- 完成：ADR-004 状态改为已被 ADR-013 与 `RiskEngine`（`screening-demo-20261016-v1`）取代，红黄绿原文保留，文首加醒目 supersession；总结表同步。ADR-001、ADR-002 各加一句说明，不改原决定正文：RED 举例属历史颜色，对话不进预警。新增 `docs/architecture-overview.md`，Mermaid 画出教师发任务 → 学生同意/量表 → RiskEngine → assessment/risk_record → 教师复核，以及 LlmService 报告文案、共情聊天、知识问答不进预警、不覆盖规则。README 开篇与筛查规则、`docs/class-design.md` 的风险分级取舍、答辩问答和待核实项各改一句，指向 ADR-013；类与源文件路径改为 `views/teacher/RiskList.vue`。
+- 完成：`Dashboard.vue`、`RiskList.vue` 从 `frontend/src/views/admin/` 迁到 `frontend/src/views/teacher/`。`router/index.js` 的教师路由改为新路径；管理员路由仍指向 `views/admin` 下的账号、班级、知识、资源、日志。`/admin/dashboard`、`/admin/risks` 重定向保留。测试里的加载路径和 `api/index.js` 注释一并更新。未改页面模板、接口或权限。
+- 验证：前端测试 87 项通过；`npm run build` 成功（2264 模块，仍有大分块提示），产物含独立的 Dashboard、RiskList 分块。路由文件中的 18 个页面路径均存在。总架构图 Mermaid 经 mermaid 11.4.1 `parse` 通过。未启动浏览器，未连接业务库，未跑后端测试；页面行为未改，只核对目录与打包能否解析。
+- 数据影响：无数据库、无配置、无 RiskEngine / ScaleService 改动。`frontend/node_modules` 与 `frontend/dist` 为本地安装和构建产物，不入库。`code-review-frontend.md` 仍引用 2026-09-30 审查时的 `views/admin` 路径，按历史记录保留。
+- 未完成事项：未做浏览器端到端点击；未重跑后端测试。
+- 下一步：合并后若目录再变，同步总架构说明第 4 节与类设计源文件表。

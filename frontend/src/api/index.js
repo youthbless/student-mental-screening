@@ -41,10 +41,10 @@ export const clearChatHistory = () => request.delete('/chat/history')
 export const searchKnowledge = (keyword, limit = 10) => request.get('/knowledge/search', { params: { keyword, limit } })
 export const askKnowledge = (content) => request.post('/knowledge/ask', { content })
 
-// 管理看板
+// 教师历史记录统计（仅 /teacher/dashboard）
 export const getDashboard = () => request.get('/dashboard/overview')
 
-// 风险处置
+// 教师预警与复核（仅 /teacher/risks）
 export const getRiskList = (status) => request.get('/risk/list', { params: { status } })
 export const getRiskPage = (params) => request.get('/risk/page', { params })
 export const getRiskEvidence = (id) => request.get(`/risk/${id}/evidence`)

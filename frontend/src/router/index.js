@@ -34,6 +34,7 @@ const routes = [
     ]
   },
   {
+    // 教师处置页在 views/teacher。管理员页留在 views/admin（ADR-011）。
     path: '/teacher',
     component: () => import('@/layout/AdminLayout.vue'),
     meta: { roles: ['COUNSELOR'] },
@@ -41,9 +42,9 @@ const routes = [
     children: [
       { path: 'classes', name: 'teacher-classes', component: () => import('@/views/teacher/Classes.vue') },
       { path: 'tasks', name: 'teacher-tasks', component: () => import('@/views/teacher/Tasks.vue') },
-      { path: 'dashboard', name: 'teacher-dashboard', component: () => import('@/views/admin/Dashboard.vue') },
+      { path: 'dashboard', name: 'teacher-dashboard', component: () => import('@/views/teacher/Dashboard.vue') },
       { path: 'statistics', name: 'teacher-statistics', component: () => import('@/views/teacher/TaskStatistics.vue') },
-      { path: 'risks', name: 'teacher-risks', component: () => import('@/views/admin/RiskList.vue') }
+      { path: 'risks', name: 'teacher-risks', component: () => import('@/views/teacher/RiskList.vue') }
     ]
   },
   { path: '/admin/dashboard', redirect: '/teacher/dashboard' },

@@ -404,7 +404,7 @@ test('负责关系重新查询或名单请求被拒绝时清除旧学生数据',
 
 test('预警筛选忽略过期响应，失败时不保留上次预警', async () => {
   const old = deferred(), latest = deferred()
-  const h = await loadScript('views/admin/RiskList.vue', { api: {
+  const h = await loadScript('views/teacher/RiskList.vue', { api: {
     getRiskPage: ({status}) => status === 'PENDING' ? old.promise : latest.promise
   } })
   const ui = h.bindings
@@ -412,14 +412,14 @@ test('预警筛选忽略过期响应，失败时不保留上次预警', async ()
   ui.status.value = 'REVIEWED'; const second = ui.load()
   latest.resolve({records:[{ id: 2 }],total:1,current:1}); await second; old.resolve({records:[{ id: 1 }],total:1,current:1}); await first
   assert.equal(ui.list.value[0].id, 2)
-  const failed = await loadScript('views/admin/RiskList.vue', { api: { getRiskPage: async () => { throw new Error('403') } } })
+  const failed = await loadScript('views/teacher/RiskList.vue', { api: { getRiskPage: async () => { throw new Error('403') } } })
   failed.bindings.list.value = [{ id: 1 }]; await failed.bindings.load()
   assert.equal(failed.bindings.list.value.length, 0); assert.equal(failed.bindings.loadError.value, true)
 })
 
 test('审核提交中拒绝重复请求，失败保留备注和窗口', async () => {
   const pending = deferred(); let calls = 0
-  const h = await loadScript('views/admin/RiskList.vue', { api: {
+  const h = await loadScript('views/teacher/RiskList.vue', { api: {
     getRiskEvidence:async()=>({id:10,status:'PENDING',reviewVersion:3}),
     reviewRisk: async () => { calls++; await pending.promise }
   } })
@@ -434,7 +434,7 @@ test('审核提交中拒绝重复请求，失败保留备注和窗口', async ()
 })
 
 test('复核必须重新读取当前依据并选择建议、说明和人工确认',async()=>{
-  const {bindings:ui}=await loadScript('views/admin/RiskList.vue',{api:{getRiskEvidence:async()=>({id:1,status:'PENDING',reviewVersion:0})}})
+  const {bindings:ui}=await loadScript('views/teacher/RiskList.vue',{api:{getRiskEvidence:async()=>({id:1,status:'PENDING',reviewVersion:0})}})
   await ui.openReview({id:1,reviewVersion:99});assert.equal(ui.reviewContext.value.reviewVersion,0)
   assert.equal(ui.canSubmitReview(),false);ui.reviewSuggestion.value='NEEDS_VERIFICATION';ui.reviewRemark.value=' \t '
   ui.reviewAcknowledged.value=true;assert.equal(ui.canSubmitReview(),false)
@@ -444,7 +444,7 @@ test('复核必须重新读取当前依据并选择建议、说明和人工确�
 
 test('保存待核实传回已读版本，不自行替换为最新值',async()=>{
   let saved
-  const {bindings:ui}=await loadScript('views/admin/RiskList.vue',{api:{
+  const {bindings:ui}=await loadScript('views/teacher/RiskList.vue',{api:{
     getRiskEvidence:async()=>({id:1,status:'PENDING',reviewVersion:7}),
     reviewRisk:async(id,body)=>{saved={id,...body}},getRiskPage:async()=>({records:[],total:0,current:1})
   }})
@@ -455,7 +455,7 @@ test('保存待核实传回已读版本，不自行替换为最新值',async()=>
 
 test('冲突后保留全部草稿，重新读取并人工确认后才能再提交',async()=>{
   let version=1,calls=0
-  const {bindings:ui}=await loadScript('views/admin/RiskList.vue',{api:{
+  const {bindings:ui}=await loadScript('views/teacher/RiskList.vue',{api:{
     getRiskEvidence:async()=>({id:1,status:'PENDING',reviewVersion:version,reviewRemark:'服务器旧说明'}),
     reviewRisk:async()=>{calls++;throw new Error('409')}
   }})
@@ -468,28 +468,28 @@ test('冲突后保留全部草稿，重新读取并人工确认后才能再提�
 
 test('已复核、读取失败与缺少版本均不能写入',async()=>{
   for(const row of [{status:'REVIEWED',reviewVersion:1},{status:'PENDING'}]) {
-    let calls=0;const {bindings:ui}=await loadScript('views/admin/RiskList.vue',{api:{getRiskEvidence:async()=>row,reviewRisk:async()=>calls++}})
+    let calls=0;const {bindings:ui}=await loadScript('views/teacher/RiskList.vue',{api:{getRiskEvidence:async()=>row,reviewRisk:async()=>calls++}})
     await ui.openReview({id:1});ui.reviewSuggestion.value='SUPPORT_PROVIDED';ui.reviewRemark.value='说明';ui.reviewAcknowledged.value=true
     await ui.onConfirm();assert.equal(calls,0)
   }
-  const {bindings:ui}=await loadScript('views/admin/RiskList.vue',{api:{getRiskEvidence:async()=>{throw new Error('404')}}})
+  const {bindings:ui}=await loadScript('views/teacher/RiskList.vue',{api:{getRiskEvidence:async()=>{throw new Error('404')}}})
   await ui.openReview({id:1});assert.equal(ui.reviewContext.value,null);assert.ok(ui.reviewError.value)
 })
 
 test('关闭、切换和卸载使复核依据迟到响应失效',async()=>{
   const one=deferred(),two=deferred()
-  const h=await loadScript('views/admin/RiskList.vue',{api:{getRiskEvidence:id=>id===1?one.promise:two.promise}}),ui=h.bindings
+  const h=await loadScript('views/teacher/RiskList.vue',{api:{getRiskEvidence:id=>id===1?one.promise:two.promise}}),ui=h.bindings
   const first=ui.openReview({id:1}),second=ui.openReview({id:2})
   two.resolve({id:2,status:'PENDING',reviewVersion:0});await second
   one.resolve({id:1,status:'PENDING',reviewVersion:0});await first;assert.equal(ui.reviewContext.value.id,2)
   ui.closeReview();assert.equal(ui.reviewContext.value,null);assert.equal(ui.reviewAcknowledged.value,false)
-  const late=deferred();const other=await loadScript('views/admin/RiskList.vue',{api:{getRiskEvidence:()=>late.promise}})
+  const late=deferred();const other=await loadScript('views/teacher/RiskList.vue',{api:{getRiskEvidence:()=>late.promise}})
   const request=other.bindings.openReview({id:3});other.unmount();late.resolve({id:3,status:'PENDING',reviewVersion:1});await request
   assert.equal(other.bindings.reviewContext.value,null)
 })
 
 test('复核成功后末页空出时返回有效页，保留旧记录未分类提示',async()=>{
-  const pages=[];const {bindings:ui}=await loadScript('views/admin/RiskList.vue',{api:{
+  const pages=[];const {bindings:ui}=await loadScript('views/teacher/RiskList.vue',{api:{
     getRiskEvidence:async()=>({id:1,status:'PENDING',reviewVersion:0}),reviewRisk:async()=>{},
     getRiskPage:async({page})=>{pages.push(page);return {records:page===2?[]:[{id:5}],total:10,current:page}}
   }})
@@ -500,7 +500,7 @@ test('复核成功后末页空出时返回有效页，保留旧记录未分类�
 
 test('切换预警依据时清空上条记录，迟到响应不能覆盖当前记录', async () => {
   const old=deferred(), latest=deferred()
-  const {bindings:ui}=await loadScript('views/admin/RiskList.vue',{api:{getRiskEvidence:id=>id===1?old.promise:latest.promise}})
+  const {bindings:ui}=await loadScript('views/teacher/RiskList.vue',{api:{getRiskEvidence:id=>id===1?old.promise:latest.promise}})
   const first=ui.openEvidence({id:1});ui.evidence.value={id:1,reason:'旧依据'}
   const second=ui.openEvidence({id:2});assert.equal(ui.evidence.value,null)
   latest.resolve({id:2});await second;old.resolve({id:1});await first
@@ -508,10 +508,10 @@ test('切换预警依据时清空上条记录，迟到响应不能覆盖当前�
 })
 
 test('预警依据被拒绝或关闭后不会继续显示旧信息', async () => {
-  const h=await loadScript('views/admin/RiskList.vue',{api:{getRiskEvidence:async()=>{throw new Error('404')}}})
+  const h=await loadScript('views/teacher/RiskList.vue',{api:{getRiskEvidence:async()=>{throw new Error('404')}}})
   h.bindings.evidence.value={id:1};await h.bindings.openEvidence({id:1})
   assert.equal(h.bindings.evidence.value,null);assert.equal(h.bindings.evidenceError.value,true)
-  const pending=deferred(), late=await loadScript('views/admin/RiskList.vue',{api:{getRiskEvidence:()=>pending.promise}})
+  const pending=deferred(), late=await loadScript('views/teacher/RiskList.vue',{api:{getRiskEvidence:()=>pending.promise}})
   const request=late.bindings.openEvidence({id:2});late.bindings.closeEvidence()
   pending.resolve({id:2});await request
   assert.equal(late.bindings.evidence.value,null);assert.equal(late.bindings.evidenceVisible.value,false)
@@ -519,7 +519,7 @@ test('预警依据被拒绝或关闭后不会继续显示旧信息', async () =>
 
 test('刷新或离开预警页面使依据和分页响应失效', async () => {
   const pending=deferred()
-  const h=await loadScript('views/admin/RiskList.vue',{api:{getRiskPage:()=>pending.promise}})
+  const h=await loadScript('views/teacher/RiskList.vue',{api:{getRiskPage:()=>pending.promise}})
   h.bindings.evidenceVisible.value=true;h.bindings.evidence.value={id:1}
   const request=h.bindings.load(2)
   assert.equal(h.bindings.evidence.value,null);assert.equal(h.bindings.evidenceVisible.value,false)
@@ -528,7 +528,7 @@ test('刷新或离开预警页面使依据和分页响应失效', async () => {
 })
 
 test('预警依据区分未提交安全项、零分、未触发及未知版本', async () => {
-  const {bindings:ui}=await loadScript('views/admin/RiskList.vue')
+  const {bindings:ui}=await loadScript('views/teacher/RiskList.vue')
   assert.match(ui.safetyText({evidenceStatus:'AVAILABLE',phq9Score:null,safetyConcern:false}),/尚无/)
   assert.match(ui.safetyText({evidenceStatus:'AVAILABLE',phq9Score:1,safetyConcern:true}),/非零/)
   assert.equal(ui.safetyText({evidenceStatus:'UNAVAILABLE'}),'依据未记录')
@@ -554,11 +554,11 @@ test('路由拒绝跨角色入口并返回各自首页', async () => {
 
 test('统计失败有错误状态，组件卸载后迟到的响应不绘图', async () => {
   const pending = deferred()
-  const h = await loadScript('views/admin/Dashboard.vue', { api: { getDashboard: () => pending.promise } })
+  const h = await loadScript('views/teacher/Dashboard.vue', { api: { getDashboard: () => pending.promise } })
   const loading = h.bindings.loadDashboard(); h.unmount()
   pending.resolve({ studentCount: 999 }); await loading
   assert.equal(h.bindings.data.value.studentCount, 0)
-  const failed = await loadScript('views/admin/Dashboard.vue', { api: { getDashboard: async () => { throw new Error('403') } } })
+  const failed = await loadScript('views/teacher/Dashboard.vue', { api: { getDashboard: async () => { throw new Error('403') } } })
   await failed.bindings.loadDashboard(); assert.equal(failed.bindings.loadError.value, true)
 })
 
