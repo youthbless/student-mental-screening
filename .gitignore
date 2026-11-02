@@ -39,10 +39,30 @@ node_modules/
 frontend/dist/
 frontend/.vite/
 
-### 环境变量（敏感配置） ###
+### 环境变量与密钥文件 ###
 .env
+.env.*
+!.env.example
 .env.local
 .env.production
+.envrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+credentials.json
+secrets.json
+secrets.yaml
+secrets.yml
+*.secret
+application-local.yml
+application-local.yaml
 
 ### 日志 ###
 *.log
