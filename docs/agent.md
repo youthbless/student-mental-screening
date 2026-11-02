@@ -328,3 +328,11 @@
 - 数据影响：无。
 - 未完成事项：密钥轮换仍未执行。浏览器端到端仍未做。
 - 下一步：推送后确认该分支相对 master 可以合并，且 CI 通过；不要在这里合并。
+
+### 2026-11-02：修复 EncryptionKeys 无法作为 Bean 创建
+
+- 完成：`EncryptionKeys` 同时有带 `@Value` 的公开构造器和测试用私有构造器。多个构造器都未标 `@Autowired` 时，Spring 不自动选择，回退到不存在的无参构造器，启动报 `No default constructor found` / `NoSuchMethodException: EncryptionKeys.<init>()`。已给公开构造器加上 `@Autowired`。新增 `EncryptionKeysContextTest`，只扫描该类：仅 `sms.encryption.key` 时创建 v1 Bean 并能加解密；`active-version=v2` 且配置 `sms.encryption.keys.v2` 时新密文使用 v2。未改 `RiskEngine`，未改 `ScaleService` 的事务边界。
+- 验证：修复前该上下文测试复现上述异常。修复后 `EncryptionKeysContextTest`、`EncryptionUtilTest` 通过；后端 Maven 全量测试 240 项通过。本环境没有 MySQL，也没有 `.env`，没有把进程启动到 `Started SmsApplication`。
+- 数据影响：无。未连接数据库，未改表，未重写密文。
+- 未完成事项：未在已配置数据库的环境做完整进程启动。密钥轮换仍未执行。
+- 下一步：在已设置 `ENCRYPTION_KEY`、`JWT_SECRET`、`DB_PASSWORD` 的环境重启。轮换时保留 `ENCRYPTION_KEY` 作为 v1，另设 `ENCRYPTION_KEY_V2`，并把 `ENCRYPTION_ACTIVE_VERSION` 设为 `v2`。

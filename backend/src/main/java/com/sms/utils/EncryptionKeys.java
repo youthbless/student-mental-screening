@@ -1,5 +1,6 @@
 package com.sms.utils;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -17,6 +18,10 @@ public class EncryptionKeys {
 
     private final EncryptionUtil.KeyRing ring;
 
+    /**
+     * 测试工厂另有私有构造器。存在多个构造器时，Spring 不会自动选择，必须标明这一个为注入入口。
+     */
+    @Autowired
     public EncryptionKeys(
             @Value("${sms.encryption.key}") String primary,
             @Value("${sms.encryption.active-version:v1}") String activeVersion,
