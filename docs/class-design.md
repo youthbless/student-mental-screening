@@ -145,7 +145,7 @@
 <tr><td class="c" rowspan="4">User</td><td>id</td><td>Long</td><td>用户标识</td></tr>
 <tr><td>role</td><td>string</td><td>STUDENT／COUNSELOR／ADMIN</td></tr>
 <tr><td>enabled</td><td>boolean</td><td>是否启用，停用后请求一律拒绝</td></tr>
-<tr><td>tokenVersion</td><td>Long</td><td>令牌版本，改密或强制下线时递增</td></tr>
+<tr><td>tokenVersion</td><td>Long</td><td>令牌版本；登出、改密、启停或角色变更时递增</td></tr>
 <tr><td class="c" rowspan="3">SchoolClass</td><td>id</td><td>Long</td><td>班级标识</td></tr>
 <tr><td>className</td><td>string</td><td>班级名称，全库唯一</td></tr>
 <tr><td>teacherId</td><td>Long</td><td>负责教师，一名教师可带多个班</td></tr>
@@ -171,7 +171,7 @@
 <tr><td>batchId</td><td>string</td><td>所属批次，与报告同源</td></tr>
 <tr><td>scaleType</td><td>string</td><td>PHQ9／GAD7</td></tr>
 <tr><td>questionnaireVersion</td><td>string</td><td>提交时的题目版本</td></tr>
-<tr><td>answers</td><td>string</td><td>逐题得分，库中为 JSON 文本</td></tr>
+<tr><td>answers</td><td>string</td><td>逐题得分的 JSON。新写入为 AES-GCM 密文，附加认证数据是用户 ID；无版本前缀的旧行仍是明文 JSON</td></tr>
 <tr><td>totalScore</td><td>int</td><td>题目得分合计</td></tr>
 <tr><td class="c" rowspan="9">Assessment</td><td>id</td><td>Long</td><td>报告标识</td></tr>
 <tr><td>userId</td><td>Long</td><td>报告所属学生</td></tr>
@@ -229,7 +229,7 @@
 </tbody>
 </table>
 
-DTO 与 VO 分开的必要性：`ScaleRecord.answers` 是文本、`Assessment.reviewReasons` 是 JSON，直接对外会把存储格式暴露给前端；反过来，`AssessmentVO.sources` 是拼装出来的，实体里没有对应字段。
+DTO 与 VO 分开的必要性：`ScaleRecord.answers` 在库中是文本，新写入为绑定用户 ID 的 AES-GCM 密文，`Assessment.reviewReasons` 是 JSON，直接对外会把存储格式暴露给前端；反过来，`AssessmentVO.sources` 是拼装出来的，实体里没有对应字段。评估报告里的 AI 摘要和建议同样按用户 ID 加密后入库，读出后再放进返回对象。
 
 ## 4 关键方法规约
 
@@ -290,6 +290,7 @@ DTO 与 VO 分开的必要性：`ScaleRecord.answers` 是文本、`Assessment.re
 | 复核只留最近一次 | 不建复核历史实体 | 与「复核结果并填写建议」的需求边界一致，不扩展成审计子系统 |
 | 工厂用静态方法 | `AssessmentViewFactory`、`TeacherAlertViewFactory` 无状态 | 视图装配不引入额外 Bean，便于单测 |
 | 权限不建类 | 角色用注解锁在入口，教师范围用 `TeacherDataScope` | 简单访问控制，判定集中在拦截器与一个范围组件 |
+| 密钥环单独注入 | `EncryptionKeys` 为 `@Component`。带 `@Value` 的公开构造器标 `@Autowired`；`forTests` 走私有构造器 | v1 固定为 `ENCRYPTION_KEY`，可选 v2。`EncryptionKeysContextTest` 只装载该类，确认容器能创建 Bean。不改变 `RiskEngine` 计分，也不改变 `ScaleService` 的事务边界 |
 
 ## 7 模块类图
 
@@ -607,6 +608,7 @@ note for Assessment "riskLevel 列保留历史颜色等级，新记录不写"
 | `ScaleService`、`RiskRecordService`、`ScreeningTaskService`、`TeacherClassService` | `backend/src/main/java/com/sms/service/` 下同名文件 |
 | `RiskEngine`、`TeacherDataScope`、两个工厂 | 同上 |
 | `LlmService` 及实现 | `backend/src/main/java/com/sms/service/llm/` |
+| `EncryptionKeys`、`EncryptionUtil` | `backend/src/main/java/com/sms/utils/`。配置构造器标 `@Autowired`；`EncryptionKeysContextTest` 在同包测试目录 |
 | 九个实体 | `backend/src/main/java/com/sms/entity/` |
 | Mapper 接口 | `backend/src/main/java/com/sms/mapper/` |
 | 建表与外键 | `backend/src/main/resources/db/schema.sql` |
