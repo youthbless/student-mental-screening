@@ -336,3 +336,11 @@
 - 数据影响：无。未连接数据库，未改表，未重写密文。
 - 未完成事项：未在已配置数据库的环境做完整进程启动。密钥轮换仍未执行。
 - 下一步：在已设置 `ENCRYPTION_KEY`、`JWT_SECRET`、`DB_PASSWORD` 的环境重启。轮换时保留 `ENCRYPTION_KEY` 作为 v1，另设 `ENCRYPTION_KEY_V2`，并把 `ENCRYPTION_ACTIVE_VERSION` 设为 `v2`。
+
+### 2026-11-02：文档对齐 Top4 与 EncryptionKeys 注入
+
+- 完成：只改 Markdown。README 的合规、环境变量和启动说明写明共情聊天在调用模型前的危机关键词门（固定安全提示，不建教师预警，不进筛查主路径）、JWT 只写入 httpOnly Cookie、登出清 Cookie 并递增 tokenVersion、量表作答与 AI 摘要/建议的 AES-GCM 及用户 ID 附加认证数据、`SMS_REGISTRATION_ENABLED` 默认 false、`EncryptionKeys` 配置构造器 `@Autowired` 与 `forTests` 私有构造器、以及 GitHub Actions。`docs/architecture-overview.md` 第 6 节和 `docs/adr.md` 的 ADR-022 用同一口径，并指向 `EncryptionKeysContextTest` 的 v1/v2 上下文测试。`docs/class-design.md` 的作答字段和密钥环取舍与之对齐。`docs/screening-report.md`、`docs/deployment-readiness.md`、`docs/account-management.md` 只补与现行加密和会话不符或缺失的句子。上文两条交接保留。`RiskEngine` 计分和 `ScaleService` 事务边界的原有表述未改。
+- 验证：对照 `EncryptionKeys.java`、`EncryptionKeysContextTest`、`AuthController`、`AuthService.logout`、`ChatService.send` 和 `ScaleService` 的加密调用。提交前 `git diff --check` 通过。未改 Java/Vue，未跑测试，未启动浏览器，未连接数据库。
+- 数据影响：无。
+- 未完成事项：密钥轮换仍未执行。浏览器里的登录、注册开关和聊天拦截仍未点击验证。
+- 下一步：文档合入后，论文第四章引用 ADR-022 与总架构说明第 6 节；不要把共情聊天的关键词门写成筛查主路径。

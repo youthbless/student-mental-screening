@@ -12,7 +12,7 @@
 - **预警处置**：当前负责学生预警分页、按记录查看版本化触发依据、移班交接、必填核实说明和处理建议；待核实可保存，完成后锁定。
 - **统计看板**：按任务、当前负责范围展示完成情况、两项症状程度、关注方向、安全关注和待复核条数／人数；旧历史记录看板单独保留。
 - **系统管理**：固定角色（学生 / 教师 / 管理员）；管理员维护账号、班级关系、心理知识内容及求助资源，并只读查询管理与认证日志，教师查看当前负责的班级、学生名单、预警及历史统计。服务端按当前负责关系授权，学生完整报告与聊天仅开放学生本人入口。
-- **合规安全**：知情同意、姓名脱敏、JWT 接口鉴权。
+- **合规安全**：知情同意、姓名脱敏。JWT 不放进登录 JSON，只写入 httpOnly Cookie；登出清除该 Cookie 并递增 `tokenVersion`。量表作答与 AI 摘要/建议用 AES-GCM 加密，并以用户 ID 作为附加认证数据。共情聊天在调用模型前做危机关键词拦截，命中则返回固定安全提示，不向教师告警，也不进入筛查主路径。学生自助注册默认关闭。
 
 ## 当前实施进度（2026-10-27）
 
@@ -97,7 +97,7 @@ student-mental-screening/                 # 聚合父工程（Maven）
 | `vo` | 面向前端的响应与展示对象 |
 | `common` | 项目契约：统一返回、异常、错误码、枚举、领域口径常量（`ScaleCatalog` 等）、AOP 审计 |
 | `security` | 鉴权与限流：拦截器、JWT、`@RequireRole` 角色注解、用户上下文 |
-| `utils` | 与业务无关的通用工具：LIKE 转义（`SqlLike`）、分页校验（`PageParams`）、脱敏（`DesensitizeUtil`）、AES 加密（`EncryptionUtil`） |
+| `utils` | 与业务无关的通用工具：LIKE 转义（`SqlLike`）、分页校验（`PageParams`）、脱敏（`DesensitizeUtil`）、AES-GCM（`EncryptionUtil`）。`EncryptionKeys` 是 Spring `@Component`，用标了 `@Autowired` 的配置构造器装入 v1/v2 密钥环；`forTests` 仍走私有构造器 |
 
 `common` 与 `utils` 的分工：`common` 中的类型是前后端或跨层契约，改动即改变接口行为；`utils` 中的是删掉业务上下文仍成立的通用零件，可原样搬到其他项目。
 
@@ -228,7 +228,7 @@ npm run dev
 |-----------------|----------------------|--------------|----------------------------|
 | DB_PASSWORD     | **是**               | 无           | MySQL 连接密码，启动时检查非空 |
 | JWT_SECRET      | **是**               | 无           | JWT 签名密钥，非空白且 UTF-8 编码不少于 32 字节 |
-| ENCRYPTION_KEY  | **是**               | 无           | 密文版本 v1 的派生种子。聊天、补充信息，以及新写入的量表作答和 AI 摘要/建议都用它解密历史 `v1:` 数据。非空白且 UTF-8 不少于 32 字节，必须与 JWT_SECRET 不同。不要直接替换已有密文对应的值 |
+| ENCRYPTION_KEY  | **是**               | 无           | 密文版本 v1 的派生种子。聊天、补充信息，以及新写入的量表作答和 AI 摘要/建议都用它解密历史 `v1:` 数据；这些新密文是 AES-GCM，附加认证数据为用户 ID。非空白且 UTF-8 不少于 32 字节，必须与 JWT_SECRET 不同。不要直接替换已有密文对应的值 |
 | ENCRYPTION_KEY_V2 | 否                 | 空           | 可选的 v2 种子。轮换时填写新值，并保留 ENCRYPTION_KEY 作为 v1 |
 | ENCRYPTION_ACTIVE_VERSION | 否        | v1           | 新密文使用的版本。设为 v2 前必须已配置 ENCRYPTION_KEY_V2 |
 | SMS_REGISTRATION_ENABLED | 否         | false        | 是否开放学生自助注册。演示与生产保持关闭；本机需要注册页时设为 true |
@@ -242,6 +242,10 @@ npm run dev
 本机默认只允许上述两个 5173 端口来源；已有环境变量或 `.env` 中的 `CORS_ORIGINS` 会覆盖默认值。使用其他端口时应明确配置实际来源；后端重新构建并重启后生效。
 
 启动密钥校验已改为拒绝全空白或 UTF-8 长度不足 32 字节的密钥，并在演示账号初始化前执行；长度合格不代表随机性或强度已验证。**已有加密数据依赖原加密密钥，不能为了通过新校验直接替换密钥**。`ENCRYPTION_KEY` 是版本 `v1`。轮换时保留它，把新种子放到 `ENCRYPTION_KEY_V2` 并将 `ENCRYPTION_ACTIVE_VERSION` 设为 `v2`，然后重启。旧 `v1:` 密文和新写入的 `v2:` 密文可以同时解开。直接改掉 `ENCRYPTION_KEY` 会使已有聊天和补充信息无法解密。没有 `vN:` 前缀的历史量表作答和 AI 文本仍按明文读取，新提交才会加密。代码不会自动重写旧行，也不会把密钥写进仓库。
+
+`EncryptionKeys` 用公开构造器读取 `sms.encryption.key`、`sms.encryption.active-version` 和 `sms.encryption.keys.v2`，该构造器标了 `@Autowired`。类里另有私有构造器，只给 `forTests` 使用，没有改成无参构造器。两个构造器并存时，若不标明注入入口，Spring 会去找不存在的无参构造器。`EncryptionKeysContextTest` 只装载这个类：仅配置 v1 时新密文为 `v1:`；把活跃版本设为 v2 且配置了 v2 种子时，新密文为 `v2:`。新写入的量表作答 JSON、评估 AI 摘要与建议、聊天正文和补充信息自述把用户 ID 当作 AES-GCM 的附加认证数据。更早的聊天和自述密文没有这层绑定，读取时仍可按无附加数据的历史密文解开。规则说明、补充信息里的选项码和教师复核备注仍是明文。
+
+登录和注册成功后，响应 JSON 不含 JWT，令牌只写入名为 `sms_token` 的 httpOnly Cookie（`Path=/`、`SameSite=Lax`，`Secure` 由 `SMS_COOKIE_SECURE` 决定）。登出用同一组属性把该 Cookie 清掉，并把该账号的 `tokenVersion` 加一，使已发出的令牌失效。拦截器优先读这枚 Cookie，仍接受 `Authorization: Bearer`，供非浏览器客户端使用。共情聊天在调用模型之前做危机关键词匹配，命中则保存固定安全提示并跳过模型，不创建教师预警；量表提交仍只按 `RiskEngine` 计分，这条拦截不进入筛查主路径。
 
 启动检查和初始化完成前，API 返回 HTTP 503，前端提示服务暂不可用；初始化完成后恢复正常。此机制不持续监测启动后的数据库连接或其他依赖，验收与部署注意事项见 [部署核对清单](docs/deployment-readiness.md)。
 
@@ -279,4 +283,4 @@ DOUBAO_MODEL=你的推理接入点 ID 或模型名
 1. **AI 仅交互、不判风险**：`LlmService` 只产出共情回复与 `{summary, suggestion}`，各项症状程度、关注方向、安全与复核需求由固定版本 `RiskEngine` 计算；AI 补充不能覆盖规则。
 2. **双轨筛查**：量表自评（客观分）+ AI 对话（辅助了解），风险以量表 + 规则为准。
 3. **当前人工审核**：新版以 `SAFETY / REVIEW` 记录安全关注／普通复核，按本轮合并待办而非跨任务吞并；仅当前负责教师可审核；管理员无筛查数据权限。复核建议流程已由 T05 实施，已审核不代表确诊或风险解除。
-4. **合规**：知情同意强制签署、管理端姓名脱敏、JWT 鉴权、HTTPS 部署建议（生产环境需配置）。
+4. **合规**：知情同意强制签署、管理端姓名脱敏；JWT 只经 httpOnly Cookie 交给浏览器，登出清 Cookie 并递增 `tokenVersion`；量表作答与 AI 摘要/建议 AES-GCM 且绑定用户 ID；`SMS_REGISTRATION_ENABLED` 默认 false。HTTPS 仍是部署时的建议（生产环境需配置）。GitHub Actions（`.github/workflows/ci.yml`）在推送和拉取请求上跑后端测试，以及前端测试和生产构建。
