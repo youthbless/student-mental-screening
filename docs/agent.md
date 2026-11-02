@@ -16,7 +16,7 @@
 
 - 完成：创建本文件，在项目根目录 `AGENTS.md` 增加读取和追加交接的入口。
 - 当前已记录的上一轮结果：登录及注册按直接连接地址限流；后端全量测试 221 项、前端测试 87 项，独立数据库 13 个模块共 505 项及跨模块接口 45 项通过。测试范围和版本以 [整体验收](overall-acceptance.md) 为准；不代表重新验收过全部浏览器流程或真实模型。
-- 数据影响：本次只修改文档，没有操作业务数据库。此前本机业务库已迁移 A04，并录入一项四川公共心理援助资源；公开来源和电话接通验证的边界见 [求助资源](help-resources.md)。
+- 数据影响：本次只修改文档，没有操作业务数据库。此前本机业务库已迁移 A04，并录入一项四川公共心理援助资源；公开来源和电话接通验证的边界见 [求助资源](modules-admin.md#help-resources)。
 - 待办：专业人员尚未审核量表、规则和知识内容；真实热线尚未做电话接通测试；正式部署环境及完整恢复验证尚未确认。旧运行进程可能未加载最新代码，启动状态需现场核查。
 - 下一步：根据用户的下一项请求继续，先检查当前工作区和相关文档；完成或暂停后在本文件追加交接。
 
@@ -230,7 +230,7 @@
 ### 2026-10-29：文档同步包结构调整（README + 桌面架构文档）
 
 - 完成：① README「目录结构」下新增「后端包结构（com.sms）」小节，以表格列出 10 个包的职责，并写明 common 与 utils 的分工口径（common=契约改动即改接口行为，utils=删掉业务上下文仍成立的通用零件）。② 桌面 `system-architecture.md` 三处同步：包树中 common 注释去掉"加密脱敏"、新增 utils 行、EncryptionUtil 类路径由 `common/security` 改为 `utils`；修改前已备份到 `/tmp/system-architecture-backup-20261029.md` 并核对 SHA-256 一致。
-- 有意不改：`docs/post-fix-review.md` 中 `common/security/EncryptionUtil.java` 是 2026-09-28 历史审视报告的新增文件清单，当时路径属实，该文档文首已有历史记录说明，按"历史记录不重写"惯例保留；`docs/agent.md` 历史交接条目同理不改。
+- 有意不改：`docs/history/early-fixes.md`（原 `docs/post-fix-review.md`）中 `common/security/EncryptionUtil.java` 是 2026-09-28 历史审视报告的新增文件清单，当时路径属实，该文档文首已有历史记录说明，按"历史记录不重写"惯例保留；`docs/agent.md` 历史交接条目同理不改。
 - 验证：全仓库文档 grep 过时引用仅剩上述历史记录一处（有意保留）；README/桌面文档修改后均人工复核渲染结构。
 
 ### 2026-10-29：整理项目结构图
@@ -301,13 +301,13 @@
 - 完成：ADR-004 状态改为已被 ADR-013 与 `RiskEngine`（`screening-demo-20261016-v1`）取代，红黄绿原文保留，文首加醒目 supersession；总结表同步。ADR-001、ADR-002 各加一句说明，不改原决定正文：RED 举例属历史颜色，对话不进预警。新增 `docs/architecture-overview.md`，Mermaid 画出教师发任务 → 学生同意/量表 → RiskEngine → assessment/risk_record → 教师复核，以及 LlmService 报告文案、共情聊天、知识问答不进预警、不覆盖规则。README 开篇与筛查规则、`docs/class-design.md` 的风险分级取舍、答辩问答和待核实项各改一句，指向 ADR-013；类与源文件路径改为 `views/teacher/RiskList.vue`。
 - 完成：`Dashboard.vue`、`RiskList.vue` 从 `frontend/src/views/admin/` 迁到 `frontend/src/views/teacher/`。`router/index.js` 的教师路由改为新路径；管理员路由仍指向 `views/admin` 下的账号、班级、知识、资源、日志。`/admin/dashboard`、`/admin/risks` 重定向保留。测试里的加载路径和 `api/index.js` 注释一并更新。未改页面模板、接口或权限。
 - 验证：前端测试 87 项通过；`npm run build` 成功（2264 模块，仍有大分块提示），产物含独立的 Dashboard、RiskList 分块。路由文件中的 18 个页面路径均存在。总架构图 Mermaid 经 mermaid 11.4.1 `parse` 通过。未启动浏览器，未连接业务库，未跑后端测试；页面行为未改，只核对目录与打包能否解析。
-- 数据影响：无数据库、无配置、无 RiskEngine / ScaleService 改动。`frontend/node_modules` 与 `frontend/dist` 为本地安装和构建产物，不入库。`code-review-frontend.md` 仍引用 2026-09-30 审查时的 `views/admin` 路径，按历史记录保留。
+- 数据影响：无数据库、无配置、无 RiskEngine / ScaleService 改动。`frontend/node_modules` 与 `frontend/dist` 为本地安装和构建产物，不入库。`docs/history/reviews-2026-09.md` 的前端审查一节（原 `code-review-frontend.md`）仍引用 2026-09-30 审查时的 `views/admin` 路径，按历史记录保留。
 - 未完成事项：未做浏览器端到端点击；未重跑后端测试。
 - 下一步：合并后若目录再变，同步总架构说明第 4 节与类设计源文件表。
 
 ### 2026-11-02：删除已提交文档中的真实密钥
 
-- 完成：`security-check.md` 里 2026-09-30 检查记下的数据库密码、JWT 签名密钥、加密种子和豆包 API Key 已改为 `<REDACTED>`，并写明这些值必须视为已泄露、必须轮换；旧 `ENCRYPTION_KEY` 下的数据需要重新加密或另行规划恢复。`FIX-REPORT.md` 里重复写出的数据库密码原值已删除。全库检索后，这四项真实取值没有出现在其他已跟踪的 Markdown、配置或注释中。`.env.example` 仍只有空占位。`.gitignore` 在原有 `.env`、`.env.local`、`.env.production` 之外，补上 `.env.*`（仍跟踪 `.env.example`）、常见私钥与证书文件名、凭据文件，以及 Spring 的 `application-local.yml`。
+- 完成：`docs/history/reviews-2026-09.md` 的安全检查一节（原 `security-check.md`）里 2026-09-30 检查记下的数据库密码、JWT 签名密钥、加密种子和豆包 API Key 已改为 `<REDACTED>`，并写明这些值必须视为已泄露、必须轮换；旧 `ENCRYPTION_KEY` 下的数据需要重新加密或另行规划恢复。`docs/history/reviews-2026-09.md` 的修复报告一节（原 `FIX-REPORT.md`）里重复写出的数据库密码原值已删除。全库检索后，这四项真实取值没有出现在其他已跟踪的 Markdown、配置或注释中。`.env.example` 仍只有空占位。`.gitignore` 在原有 `.env`、`.env.local`、`.env.production` 之外，补上 `.env.*`（仍跟踪 `.env.example`）、常见私钥与证书文件名、凭据文件，以及 Spring 的 `application-local.yml`。
 - 验证：按环境变量赋值、方舟 Key 形态和长随机串扫描已跟踪文本，确认这四项原值不再出现；`git check-ignore` 确认 `.env` 及常见变体被忽略，`.env.example` 仍可跟踪。未运行应用或测试，未连接数据库，未轮换任何密钥。
 - 数据影响：只改文档和 `.gitignore`。历史提交里仍可能保留旧取值，所以轮换必须由环境负责人完成。本次没有连接数据库，也没有重新加密已有数据。
 - 未完成事项：`DB_PASSWORD`、`JWT_SECRET`、`ENCRYPTION_KEY`、`DOUBAO_API_KEY` 的轮换，以及旧密文的重新加密或恢复方案，均未执行。
@@ -323,7 +323,7 @@
 
 ### 2026-11-02：把四项加固合入已涂销密钥的 master
 
-- 完成：`docs/agent.md` 是与 master 的唯一冲突。两边交接都保留：先记密钥涂销，再记四项加固。`.gitignore`、`security-check.md`、`FIX-REPORT.md` 的涂销结果保持 master 上的版本；加固改动没有把真实密钥写回去。`.env.example` 仍是空占位，并保留 v2 与注册开关的说明。
+- 完成：`docs/agent.md` 是与 master 的唯一冲突。两边交接都保留：先记密钥涂销，再记四项加固。`.gitignore`、`docs/history/reviews-2026-09.md` 的安全检查一节（原 `security-check.md`）、`docs/history/reviews-2026-09.md` 的修复报告一节（原 `FIX-REPORT.md`）的涂销结果保持 master 上的版本；加固改动没有把真实密钥写回去。`.env.example` 仍是空占位，并保留 v2 与注册开关的说明。
 - 验证：冲突标记已清掉。未重跑测试，本次只改交接文本。
 - 数据影响：无。
 - 未完成事项：密钥轮换仍未执行。浏览器端到端仍未做。
@@ -339,8 +339,17 @@
 
 ### 2026-11-02：文档对齐 Top4 与 EncryptionKeys 注入
 
-- 完成：只改 Markdown。README 的合规、环境变量和启动说明写明共情聊天在调用模型前的危机关键词门（固定安全提示，不建教师预警，不进筛查主路径）、JWT 只写入 httpOnly Cookie、登出清 Cookie 并递增 tokenVersion、量表作答与 AI 摘要/建议的 AES-GCM 及用户 ID 附加认证数据、`SMS_REGISTRATION_ENABLED` 默认 false、`EncryptionKeys` 配置构造器 `@Autowired` 与 `forTests` 私有构造器、以及 GitHub Actions。`docs/architecture-overview.md` 第 6 节和 `docs/adr.md` 的 ADR-022 用同一口径，并指向 `EncryptionKeysContextTest` 的 v1/v2 上下文测试。`docs/class-design.md` 的作答字段和密钥环取舍与之对齐。`docs/screening-report.md`、`docs/deployment-readiness.md`、`docs/account-management.md` 只补与现行加密和会话不符或缺失的句子。上文两条交接保留。`RiskEngine` 计分和 `ScaleService` 事务边界的原有表述未改。
+- 完成：只改 Markdown。README 的合规、环境变量和启动说明写明共情聊天在调用模型前的危机关键词门（固定安全提示，不建教师预警，不进筛查主路径）、JWT 只写入 httpOnly Cookie、登出清 Cookie 并递增 tokenVersion、量表作答与 AI 摘要/建议的 AES-GCM 及用户 ID 附加认证数据、`SMS_REGISTRATION_ENABLED` 默认 false、`EncryptionKeys` 配置构造器 `@Autowired` 与 `forTests` 私有构造器、以及 GitHub Actions。`docs/architecture-overview.md` 第 6 节和 `docs/adr.md` 的 ADR-022 用同一口径，并指向 `EncryptionKeysContextTest` 的 v1/v2 上下文测试。`docs/class-design.md` 的作答字段和密钥环取舍与之对齐。`docs/modules-student.md` 的初筛一节（原 `docs/screening-report.md`）、`docs/deployment-readiness.md`、`docs/modules-admin.md` 的账号一节（原 `docs/account-management.md`）只补与现行加密和会话不符或缺失的句子。上文两条交接保留。`RiskEngine` 计分和 `ScaleService` 事务边界的原有表述未改。
 - 验证：对照 `EncryptionKeys.java`、`EncryptionKeysContextTest`、`AuthController`、`AuthService.logout`、`ChatService.send` 和 `ScaleService` 的加密调用。提交前 `git diff --check` 通过。未改 Java/Vue，未跑测试，未启动浏览器，未连接数据库。
 - 数据影响：无。
 - 未完成事项：密钥轮换仍未执行。浏览器里的登录、注册开关和聊天拦截仍未点击验证。
 - 下一步：文档合入后，论文第四章引用 ADR-022 与总架构说明第 6 节；不要把共情聊天的关键词门写成筛查主路径。
+
+### 2026-11-02：按角色合并模块文档，审查记录移入 history
+
+- 完成：只改 Markdown。管理端五份说明并入 `docs/modules-admin.md`，学生初筛与知识问答并入 `docs/modules-student.md`（S06 只留指向求助资源「学生读取与固定提示」的入口），教师六份说明并入 `docs/modules-teacher.md`。`docs/fix-validation.md` 与 `docs/post-fix-review.md` 并入 `docs/history/early-fixes.md`。根目录 `FIX-REPORT.md`、`security-check.md`、`code-review-backend.md`、`code-review-frontend.md` 并入 `docs/history/reviews-2026-09.md`。新增 `docs/README.md`。README 进度表、目录树，以及文档内指向旧路径的链接已改到新锚点。`architecture-overview.md`、`adr.md`、`class-design.md` 仍独立；`adr.md` 只更新了旧模块链接。旧文件已删除，没有留跳转桩。
+- 现行进度仍以 README 和 `docs/overall-acceptance.md` 为准。2026-09 审查里的许多项已被 README、ADR-022 和总架构说明第 6 节取代。合并时没有改写各节正文。共情聊天在调用模型前做危机关键词拦截，命中则返回固定安全提示，不向教师告警，也不进入筛查主路径。`RiskEngine` 计分和 `ScaleService` 事务边界的原句保留。
+- 验证：脚本核对合并后各节与原文在降级标题、更新链接之外一致；全库 Markdown 链接不再指向已删除路径。`git diff --check` 仍标出 2026-09 原文里用来换行的行末两空格，这些空格按原文留着。未改 Java/Vue，未跑测试，未启动浏览器，未连接数据库。
+- 数据影响：无。
+- 未完成事项：密钥轮换仍未执行。浏览器端到端仍未做。历史交接里用反引号写的旧文件名已补上新位置，原文判断没有改。
+- 下一步：文档合入后从 `docs/README.md` 进入；不要把 `docs/history/` 里的旧审查当成现行安全或规则口径。

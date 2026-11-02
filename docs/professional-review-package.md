@@ -10,10 +10,10 @@
 | --- | --- | --- |
 | [量表题目目录](../backend/src/main/java/com/sms/common/ScaleCatalog.java) | `questionnaire-demo-20261016-v1`；PHQ-9 9 题、GAD-7 7 题，0–3 分 | 逐项核对中文题目、选项、语义、版权／使用条件及与拟采用版本的一致性 |
 | [作答页面](../frontend/src/views/student/Scale.vue) | 提示过去两周；成人自我声明；补充信息可留空或拒答 | 说明文字、成人适用范围、可理解性、知情同意及界面措辞 |
-| [规则实现](../backend/src/main/java/com/sms/service/RiskEngine.java)与[初筛说明](screening-report.md) | 固定规则版本 `screening-demo-20261016-v1` | 分数解释、复核触发、安全项和对未知信息的处理是否适合目标场景 |
-| [学生报告](../frontend/src/views/student/Report.vue)、[教师预警](teacher-alerts.md)及[复核流程](teacher-review.md) | 报告、教师必要依据与处理建议 | 文案、时效、人工责任、转介和安全处置能否实际执行 |
-| [知识管理](knowledge-management.md)及[知识问答](knowledge-query.md) | 按知识条目版本登记审核；检索仅使用审核完整且启用的版本 | 每条正文、来源、适用范围和模型回答边界；审核登记不等于资质核验 |
-| [求助资源](help-resources.md) | 学生目录及固定紧急提示；真实条目的来源和核对记录 | 联系方式、服务对象、开放时间、接通情况、维护责任及失效后的替代路径 |
+| [规则实现](../backend/src/main/java/com/sms/service/RiskEngine.java)与[初筛说明](modules-student.md#screening-report) | 固定规则版本 `screening-demo-20261016-v1` | 分数解释、复核触发、安全项和对未知信息的处理是否适合目标场景 |
+| [学生报告](../frontend/src/views/student/Report.vue)、[教师预警](modules-teacher.md#teacher-alerts)及[复核流程](modules-teacher.md#teacher-review) | 报告、教师必要依据与处理建议 | 文案、时效、人工责任、转介和安全处置能否实际执行 |
+| [知识管理](modules-admin.md#knowledge-management)及[知识问答](modules-student.md#knowledge-query) | 按知识条目版本登记审核；检索仅使用审核完整且启用的版本 | 每条正文、来源、适用范围和模型回答边界；审核登记不等于资质核验 |
+| [求助资源](modules-admin.md#help-resources) | 学生目录及固定紧急提示；真实条目的来源和核对记录 | 联系方式、服务对象、开放时间、接通情况、维护责任及失效后的替代路径 |
 
 ## 量表与规则：请逐项决定
 
