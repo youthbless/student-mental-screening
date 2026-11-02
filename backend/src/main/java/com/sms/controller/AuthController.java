@@ -5,6 +5,7 @@ import com.sms.common.ResultCode;
 import com.sms.common.annotation.AuditLogAnnotation;
 import com.sms.dto.LoginRequest;
 import com.sms.dto.RegisterRequest;
+import com.sms.common.BizException;
 import com.sms.security.RateLimiter;
 import com.sms.security.UserContext;
 import com.sms.service.AuthService;
@@ -21,6 +22,7 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -29,13 +31,16 @@ public class AuthController {
     private final AuthService authService;
     private final int expireHours;
     private final boolean cookieSecure;
+    private final boolean registrationEnabled;
 
     public AuthController(AuthService authService,
                           @Value("${jwt.expire-hours:24}") int expireHours,
-                          @Value("${sms.cookie.secure:false}") boolean cookieSecure) {
+                          @Value("${sms.cookie.secure:false}") boolean cookieSecure,
+                          @Value("${sms.registration.enabled:false}") boolean registrationEnabled) {
         this.authService = authService;
         this.expireHours = expireHours;
         this.cookieSecure = cookieSecure;
+        this.registrationEnabled = registrationEnabled;
     }
 
     @PostMapping("/login")
@@ -47,8 +52,14 @@ public class AuthController {
             return Result.fail(ResultCode.RATE_LIMITED);
         }
         LoginResponse loginResp = authService.login(req);
-        setAuthCookie(response, loginResp.getToken());
+        addAuthCookie(response, loginResp.getToken(), expireHours * 3600);
+        loginResp.setToken(null);
         return Result.success(loginResp);
+    }
+
+    @GetMapping("/registration")
+    public Result<Map<String, Boolean>> registration() {
+        return Result.success(Map.of("enabled", registrationEnabled));
     }
 
     @PostMapping("/register")
@@ -56,6 +67,9 @@ public class AuthController {
     public Result<LoginResponse> register(@Valid @RequestBody RegisterRequest req,
                                            HttpServletRequest request,
                                            HttpServletResponse response) {
+        if (!registrationEnabled) {
+            throw new BizException(ResultCode.FORBIDDEN.getCode(), "当前环境未开放学生自助注册");
+        }
         // 默认只信任直接连接方；代理转发头可由客户端伪造。
         String ip = request.getRemoteAddr();
         if (ip == null || ip.isBlank() || !RateLimiter.tryAcquireRegister(ip)) {
@@ -63,7 +77,8 @@ public class AuthController {
         }
 
         LoginResponse loginResp = authService.register(req);
-        setAuthCookie(response, loginResp.getToken());
+        addAuthCookie(response, loginResp.getToken(), expireHours * 3600);
+        loginResp.setToken(null);
         return Result.success(loginResp);
     }
 
@@ -75,22 +90,20 @@ public class AuthController {
     @PostMapping("/logout")
     @AuditLogAnnotation(action = "用户登出")
     public Result<Void> logout(HttpServletRequest request, HttpServletResponse response) {
-        Cookie cookie = new Cookie("sms_token", null);
-        cookie.setHttpOnly(true);
-        cookie.setSecure(cookieSecure);
-        cookie.setPath("/");
-        cookie.setMaxAge(0);
-        response.addCookie(cookie);
+        authService.logout(UserContext.getUserId());
+        addAuthCookie(response, "", 0);
         return Result.success(null);
     }
 
-    private void setAuthCookie(HttpServletResponse response, String token) {
-        // 使用 Cookie 对象设置属性，避免手动拼接导致的 CRLF 注入风险
-        Cookie cookie = new Cookie("sms_token", token);
+    /**
+     * 写入与清除使用同一组 Path、Secure、HttpOnly、SameSite，避免浏览器留下旧 Cookie。
+     */
+    private void addAuthCookie(HttpServletResponse response, String value, int maxAge) {
+        Cookie cookie = new Cookie("sms_token", value);
         cookie.setHttpOnly(true);
         cookie.setSecure(cookieSecure);
         cookie.setPath("/");
-        cookie.setMaxAge(expireHours * 3600);
+        cookie.setMaxAge(maxAge);
         cookie.setAttribute("SameSite", "Lax");
         response.addCookie(cookie);
     }

@@ -8,21 +8,28 @@ import com.sms.entity.Assessment;
 import com.sms.entity.ScaleRecord;
 import com.sms.mapper.AssessmentMapper;
 import com.sms.mapper.ScaleRecordMapper;
+import com.sms.utils.EncryptionKeys;
+import com.sms.utils.EncryptionUtil;
 import com.sms.vo.AssessmentVO;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
 
+@Slf4j
 @Service
 public class AssessmentService {
 
     private final AssessmentMapper assessmentMapper;
     private final ScaleRecordMapper scaleRecordMapper;
+    private final EncryptionKeys encryptionKeys;
 
-    public AssessmentService(AssessmentMapper assessmentMapper, ScaleRecordMapper scaleRecordMapper) {
+    public AssessmentService(AssessmentMapper assessmentMapper, ScaleRecordMapper scaleRecordMapper,
+                             EncryptionKeys encryptionKeys) {
         this.assessmentMapper = assessmentMapper;
         this.scaleRecordMapper = scaleRecordMapper;
+        this.encryptionKeys = encryptionKeys;
     }
 
     /**
@@ -68,9 +75,20 @@ public class AssessmentService {
     }
 
     private AssessmentVO toVO(Assessment a) {
+        a.setAiSummary(readText(a.getAiSummary(), a.getUserId()));
+        a.setAiSuggestion(readText(a.getAiSuggestion(), a.getUserId()));
         ScaleRecord r = a.getScaleRecordId() == null ? null : scaleRecordMapper.selectById(a.getScaleRecordId());
         ScaleRecord other = a.getOtherScaleRecordId() == null ? null
                 : scaleRecordMapper.selectById(a.getOtherScaleRecordId());
         return AssessmentViewFactory.create(a, r, other);
+    }
+
+    private String readText(String stored, Long userId) {
+        try {
+            return encryptionKeys.decryptForUser(stored, userId);
+        } catch (EncryptionUtil.DecryptionException e) {
+            log.warn("评估文本解密失败");
+            return "「此内容无法解密，可能使用了不同的加密密钥」";
+        }
     }
 }

@@ -38,11 +38,13 @@
             size="large"
           />
         </el-form-item>
+        <p v-if="registrationChecked && !registrationEnabled" class="closed">当前环境未开放学生自助注册，请使用已有账号登录。</p>
         <el-button
           type="primary"
           class="btn"
           size="large"
           :loading="loading"
+          :disabled="!registrationEnabled"
           @click="onSubmit"
         >
           注册并登录
@@ -56,16 +58,30 @@
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { User, Lock, UserFilled, Postcard } from '@element-plus/icons-vue'
+import { getRegistrationStatus } from '@/api'
 import { useUserStore } from '@/store/user'
 
 const router = useRouter()
 const userStore = useUserStore()
 const formRef = ref(null)
 const loading = ref(false)
+const registrationEnabled = ref(false)
+const registrationChecked = ref(false)
+
+onMounted(async () => {
+  try {
+    const status = await getRegistrationStatus()
+    registrationEnabled.value = status?.enabled === true
+  } catch {
+    registrationEnabled.value = false
+  } finally {
+    registrationChecked.value = true
+  }
+})
 
 const form = reactive({
   username: '',
@@ -82,6 +98,10 @@ const rules = {
 }
 
 async function onSubmit() {
+  if (!registrationEnabled.value) {
+    ElMessage.warning('当前环境未开放学生自助注册')
+    return
+  }
   if (!formRef.value) return
   await formRef.value.validate(async (valid) => {
     if (!valid) return
@@ -147,5 +167,11 @@ async function onSubmit() {
 }
 .tip a:hover {
   text-decoration: underline;
+}
+.closed {
+  text-align: center;
+  color: #909399;
+  font-size: 13px;
+  margin: 0 0 12px;
 }
 </style>

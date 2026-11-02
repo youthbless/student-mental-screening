@@ -9,6 +9,7 @@ import com.sms.security.RateLimiter;
 import com.sms.security.UserContext;
 import com.sms.security.RequireRole;
 import com.sms.service.ChatService;
+import com.sms.service.CrisisKeywords;
 import com.sms.vo.ChatMessageVO;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,8 +36,8 @@ public class ChatController {
     @PostMapping("/send")
     public Result<String> send(@Valid @RequestBody ChatSendRequest req) {
         Long userId = UserContext.getUserId();
-        // 限流校验：每用户每分钟最多 20 次
-        if (!RateLimiter.tryAcquire(userId)) {
+        // 危机关键词不占用聊天额度。固定回复在 ChatService 里于模型调用前返回，不由模型判断风险。
+        if (!CrisisKeywords.matches(req.getContent()) && !RateLimiter.tryAcquire(userId)) {
             throw new BizException(ResultCode.RATE_LIMITED);
         }
         return Result.success(chatService.send(userId, req.getContent()));

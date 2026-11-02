@@ -32,7 +32,7 @@
         >
           登录
         </el-button>
-        <div class="tip">
+        <div v-if="registrationEnabled" class="tip">
           还没有账号？<router-link to="/register">立即注册</router-link>
         </div>
       </el-form>
@@ -41,16 +41,27 @@
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { User, Lock } from '@element-plus/icons-vue'
+import { getRegistrationStatus } from '@/api'
 import { useUserStore } from '@/store/user'
 
 const router = useRouter()
 const userStore = useUserStore()
 const loading = ref(false)
+const registrationEnabled = ref(false)
 const form = reactive({ username: '', password: '' })
+
+onMounted(async () => {
+  try {
+    const status = await getRegistrationStatus()
+    registrationEnabled.value = status?.enabled === true
+  } catch {
+    registrationEnabled.value = false
+  }
+})
 
 async function onSubmit() {
   if (!form.username || !form.password) {

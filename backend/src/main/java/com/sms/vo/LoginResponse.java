@@ -1,5 +1,6 @@
 package com.sms.vo;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -9,6 +10,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class LoginResponse {
 
+    /** 只在服务端写入 Cookie 时使用，不进入 JSON。 */
+    @JsonIgnore
     private String token;
 
     private UserVO user;

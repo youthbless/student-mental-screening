@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.sms.common.BizException;
 import com.sms.common.ResultCode;
+import com.sms.utils.EncryptionKeys;
 import com.sms.utils.EncryptionUtil;
 import com.sms.entity.ChatMessage;
 import com.sms.mapper.ChatMessageMapper;
@@ -39,7 +40,7 @@ class ChatHistoryTest {
         mapper = mock(ChatMessageMapper.class);
         llm = mock(LlmService.class);
         consent = mock(ConsentService.class);
-        service = new ChatService(mapper, llm, consent, KEY);
+        service = new ChatService(mapper, llm, consent, EncryptionKeys.forTests(KEY));
     }
 
     @Test

@@ -32,6 +32,7 @@ public class StartupConfigValidator implements CommandLineRunner {
         validateJwtSecret();
         validateEncryptionKey();
         validateKeySeparation();
+        validateEncryptionVersions();
         validateDbPassword();
         validateApiKey();
     }
@@ -83,6 +84,30 @@ public class StartupConfigValidator implements CommandLineRunner {
             throw new IllegalStateException("jwt.secret 与 sms.encryption.key 不能相同，启动终止。");
         }
         log.info("安全校验通过: 密钥分离检查通过");
+    }
+
+    /**
+     * v1 始终是 ENCRYPTION_KEY。启用 v2 时必须另有 ENCRYPTION_KEY_V2，且不能删掉 v1。
+     */
+    private void validateEncryptionVersions() {
+        String active = env.getProperty("sms.encryption.active-version", "v1");
+        if (active == null || !active.matches("v\\d+")) {
+            throw new IllegalStateException("sms.encryption.active-version 必须形如 v1 或 v2，启动终止。");
+        }
+        String v2 = env.getProperty("sms.encryption.keys.v2");
+        if (v2 != null && !v2.isBlank() && v2.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException("ENCRYPTION_KEY_V2 的 UTF-8 长度不足 32 字节，启动终止。");
+        }
+        if ("v1".equals(active)) {
+            return;
+        }
+        if (!"v2".equals(active) || v2 == null || v2.isBlank()) {
+            throw new IllegalStateException("ENCRYPTION_ACTIVE_VERSION 不是 v1 时必须配置不少于 32 字节的 ENCRYPTION_KEY_V2，且保留 ENCRYPTION_KEY 作为 v1。启动终止。");
+        }
+        String jwtSecret = env.getProperty("jwt.secret");
+        if (v2.equals(jwtSecret)) {
+            throw new IllegalStateException("ENCRYPTION_KEY_V2 不能与 jwt.secret 相同，启动终止。");
+        }
     }
 
     private void validateApiKey() {

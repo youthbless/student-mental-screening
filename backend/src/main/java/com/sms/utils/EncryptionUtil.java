@@ -10,23 +10,58 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * AES-256-GCM 对称加密工具。
- * 用于加密存储在数据库中的敏感字段（如聊天记录内容）。
+ * 用于加密存储在数据库中的敏感字段。
  *
- * 密文格式: v1:Base64( IV[12] + ciphertext + authTag[16] )
- * 版本前缀用于未来密钥轮换时兼容旧数据解密。
+ * <p>密文格式：{@code vN:Base64(IV[12] + ciphertext + authTag[16])}。
+ * 版本前缀选择密钥，不是装饰。{@code v1} 对应历史 {@code ENCRYPTION_KEY}，
+ * 已有 {@code v1:} 密文仍用该密钥解密。轮换时保留旧种子，把新种子登记为更高版本。
+ * 新写入可附带 AAD（当前为用户 ID）；没有 AAD 的旧密文仍可解密。
+ * 没有 {@code vN:} 前缀的值视为明文，避免把长文本误判成密文。
  */
 public final class EncryptionUtil {
 
     private static final String ALGORITHM = "AES/GCM/NoPadding";
-    private static final int IV_LENGTH = 12;       // GCM 推荐 IV 长度
-    private static final int TAG_LENGTH = 128;     // GCM 认证标签长度（位）
-    private static final String KEY_VERSION = "v1"; // 当前密钥版本前缀
+    private static final int IV_LENGTH = 12;
+    private static final int TAG_LENGTH = 128;
     private static final String VERSION_DELIMITER = ":";
+    private static final Pattern VERSIONED = Pattern.compile("^(v\\d+):(.+)$", Pattern.DOTALL);
 
     private EncryptionUtil() {
+    }
+
+    /**
+     * 版本到密钥的映射。活跃版本只决定新密文的前缀。
+     */
+    public static final class KeyRing {
+        private final String activeVersion;
+        private final Map<String, SecretKey> keys;
+
+        public KeyRing(String activeVersion, Map<String, SecretKey> keys) {
+            this.activeVersion = activeVersion;
+            this.keys = Map.copyOf(keys);
+        }
+
+        public String activeVersion() {
+            return activeVersion;
+        }
+
+        public SecretKey key(String version) {
+            SecretKey key = keys.get(version);
+            if (key == null) {
+                throw new DecryptionException("未配置密文版本 " + version + " 的密钥", null);
+            }
+            return key;
+        }
+
+        public SecretKey activeKey() {
+            return key(activeVersion);
+        }
     }
 
     /**
@@ -43,9 +78,23 @@ public final class EncryptionUtil {
     }
 
     /**
-     * 加密明文，返回带版本前缀的 Base64 编码密文。
+     * 用 v1 密钥加密，不绑定 AAD。保留给尚无用户上下文的旧调用和历史夹具。
      */
     public static String encrypt(String plaintext, SecretKey key) {
+        return encrypt(plaintext, key, "v1", null);
+    }
+
+    /**
+     * 用活跃版本加密，并绑定 AAD。
+     */
+    public static String encrypt(String plaintext, KeyRing ring, String aad) {
+        if (plaintext == null || plaintext.isEmpty()) {
+            return plaintext;
+        }
+        return encrypt(plaintext, ring.activeKey(), ring.activeVersion(), aad);
+    }
+
+    private static String encrypt(String plaintext, SecretKey key, String version, String aad) {
         if (plaintext == null || plaintext.isEmpty()) {
             return plaintext;
         }
@@ -55,79 +104,90 @@ public final class EncryptionUtil {
 
             Cipher cipher = Cipher.getInstance(ALGORITHM);
             cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(TAG_LENGTH, iv));
+            if (aad != null && !aad.isEmpty()) {
+                cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
+            }
 
             byte[] ciphertext = cipher.doFinal(plaintext.getBytes(StandardCharsets.UTF_8));
-
-            // IV + ciphertext（包含 auth tag）
             ByteBuffer buffer = ByteBuffer.allocate(iv.length + ciphertext.length);
             buffer.put(iv);
             buffer.put(ciphertext);
-
-            String base64 = Base64.getEncoder().encodeToString(buffer.array());
-            return KEY_VERSION + VERSION_DELIMITER + base64;
+            return version + VERSION_DELIMITER + Base64.getEncoder().encodeToString(buffer.array());
         } catch (Exception e) {
             throw new RuntimeException("加密失败", e);
         }
     }
 
     /**
-     * 解密带版本前缀的 Base64 编码密文，返回明文。
-     * 如果密文没有版本前缀（兼容旧数据），直接尝试解密。
+     * 用单一密钥解密。版本前缀只用于切出载荷，密钥由调用方提供。
+     * 没有版本前缀时原样返回，不再按长度猜测密文。
      */
     public static String decrypt(String encrypted, SecretKey key) {
         if (encrypted == null || encrypted.isEmpty()) {
             return encrypted;
         }
+        Matcher matcher = VERSIONED.matcher(encrypted);
+        if (!matcher.matches()) {
+            return encrypted;
+        }
         try {
-            String base64 = encrypted;
-            // 检查是否有版本前缀
-            if (encrypted.contains(VERSION_DELIMITER)) {
-                int delimiterIndex = encrypted.indexOf(VERSION_DELIMITER);
-                // 验证版本前缀格式
-                String version = encrypted.substring(0, delimiterIndex);
-                if (!version.matches("v\\d+")) {
-                    // 不是版本前缀，按旧格式处理
-                    base64 = encrypted;
-                } else {
-                    base64 = encrypted.substring(delimiterIndex + 1);
-                }
-            }
-
-            byte[] decoded = Base64.getDecoder().decode(base64);
-            ByteBuffer buffer = ByteBuffer.wrap(decoded);
-
-            byte[] iv = new byte[IV_LENGTH];
-            buffer.get(iv);
-
-            byte[] ciphertext = new byte[buffer.remaining()];
-            buffer.get(ciphertext);
-
-            Cipher cipher = Cipher.getInstance(ALGORITHM);
-            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_LENGTH, iv));
-
-            return new String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8);
+            return decryptPayload(matcher.group(2), key, null);
         } catch (Exception e) {
             throw new DecryptionException("解密失败，数据可能已损坏或使用不同密钥加密", e);
         }
     }
 
     /**
-     * 判断密文是否为加密格式（包含版本前缀或看起来像 Base64 密文）
+     * 按版本前缀选择密钥。若带 AAD 解密失败，再尝试无 AAD 的历史密文。
+     * 没有版本前缀时原样返回明文。
      */
-    public static boolean isEncrypted(String text) {
-        if (text == null || text.isEmpty()) {
-            return false;
+    public static String decrypt(String encrypted, KeyRing ring, String aad) {
+        if (encrypted == null || encrypted.isEmpty()) {
+            return encrypted;
         }
-        if (text.startsWith(KEY_VERSION + VERSION_DELIMITER)) {
-            return true;
+        Matcher matcher = VERSIONED.matcher(encrypted);
+        if (!matcher.matches()) {
+            return encrypted;
         }
-        // 旧数据兼容：长文本且不含中文空格特征
-        return text.length() > 40 && !text.contains(" ");
+        SecretKey key = ring.key(matcher.group(1));
+        String payload = matcher.group(2);
+        try {
+            return decryptPayload(payload, key, aad);
+        } catch (Exception withAad) {
+            if (aad == null || aad.isEmpty()) {
+                throw new DecryptionException("解密失败，数据可能已损坏或使用不同密钥加密", withAad);
+            }
+            try {
+                return decryptPayload(payload, key, null);
+            } catch (Exception ignored) {
+                throw new DecryptionException("解密失败，数据可能已损坏或使用不同密钥加密", withAad);
+            }
+        }
+    }
+
+    private static String decryptPayload(String base64, SecretKey key, String aad) throws Exception {
+        byte[] decoded = Base64.getDecoder().decode(base64);
+        ByteBuffer buffer = ByteBuffer.wrap(decoded);
+        byte[] iv = new byte[IV_LENGTH];
+        buffer.get(iv);
+        byte[] ciphertext = new byte[buffer.remaining()];
+        buffer.get(ciphertext);
+
+        Cipher cipher = Cipher.getInstance(ALGORITHM);
+        cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_LENGTH, iv));
+        if (aad != null && !aad.isEmpty()) {
+            cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
+        }
+        return new String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8);
     }
 
     /**
-     * 解密异常
+     * 只认版本前缀。长且无空格的明文不再视为密文。
      */
+    public static boolean isEncrypted(String text) {
+        return text != null && VERSIONED.matcher(text).matches();
+    }
+
     public static class DecryptionException extends RuntimeException {
         public DecryptionException(String message, Throwable cause) {
             super(message, cause);

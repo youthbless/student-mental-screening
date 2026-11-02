@@ -36,6 +36,15 @@ class AuthServiceTest {
         assertFalse(result.getUser().toString().contains(user.getPassword()));
     }
 
+    @Test void logoutBumpsTokenVersionSoEarlierBearerStopsMatching() {
+        UserMapper users = mock(UserMapper.class);
+        User user = account(); user.setTokenVersion(4L);
+        when(users.selectById(7L)).thenReturn(user);
+        new AuthService(users, mock(JwtUtil.class), mock(ConsentService.class)).logout(7L);
+        assertEquals(5L, user.getTokenVersion());
+        verify(users).updateById(user);
+    }
+
     private User account() {
         User user = new User(); user.setId(7L); user.setUsername("student");
         user.setRole("STUDENT"); user.setRealName("测试学生");

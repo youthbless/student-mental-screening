@@ -16,7 +16,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -28,12 +27,6 @@ public class StudentKnowledgeService {
     private static final int MAX_SOURCES = 3;
     private static final int MAX_SEARCH_KEYWORD_LENGTH = 80;
     private static final int MAX_SEARCH_LIMIT = 50;
-
-    /** 明确危机表述走固定提示，不交由模型判断或生成。 */
-    private static final List<String> CRISIS_TERMS = List.of(
-            "自杀", "轻生", "想死", "不想活", "活不下去", "结束生命", "结束自己",
-            "伤害自己", "自残", "割腕", "跳楼", "死了算了", "活着没意思", "去死",
-            "suicide", "selfharm", "killmyself");
 
     private final KnowledgeArticleMapper articles;
     private final LlmService llmService;
@@ -65,7 +58,7 @@ public class StudentKnowledgeService {
     public KnowledgeAnswerVO ask(Long userId, String question) {
         consentService.requireAgreed(userId);
         String text = question.trim();
-        if (isCrisis(text)) {
+        if (CrisisKeywords.matches(text)) {
             return crisisAnswer();
         }
         if (!RateLimiter.tryAcquireKnowledge(userId)) {
@@ -137,10 +130,7 @@ public class StudentKnowledgeService {
     }
 
     private KnowledgeAnswerVO crisisAnswer() {
-        return answer("你刚才的描述可能涉及人身安全风险。请先确保自己处于安全环境，立即联系身边可信任的人、"
-                        + "辅导员或学校心理中心；如果存在立即危险，请拨打 110 或 120，或前往就近急诊。"
-                        + "全国心理援助热线：12356。这是固定安全提示，不是 AI 诊断，也不能替代紧急救助。",
-                List.of(), true, false, false);
+        return answer(FallbackTemplates.empathyCrisis(), List.of(), true, false, false);
     }
 
     private KnowledgeAnswerVO insufficientAnswer() {
@@ -165,13 +155,4 @@ public class StudentKnowledgeService {
                 entry.getCategory(), entry.getManifestations(), entry.getAssessmentGuide(), entry.getApplicability());
     }
 
-    private boolean isCrisis(String question) {
-        String normalized = KnowledgeRetriever.normalize(question);
-        for (String term : CRISIS_TERMS) {
-            if (normalized.contains(term.toLowerCase(Locale.ROOT))) {
-                return true;
-            }
-        }
-        return false;
-    }
 }

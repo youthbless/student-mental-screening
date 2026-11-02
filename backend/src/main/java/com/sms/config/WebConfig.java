@@ -40,7 +40,7 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(readinessInterceptor).addPathPatterns("/api/**").order(0);
         registry.addInterceptor(authInterceptor)
                 .addPathPatterns("/api/**")
-                .excludePathPatterns("/api/auth/login", "/api/auth/register", "/error")
+                .excludePathPatterns("/api/auth/login", "/api/auth/register", "/api/auth/registration", "/error")
                 .order(1);
     }
 

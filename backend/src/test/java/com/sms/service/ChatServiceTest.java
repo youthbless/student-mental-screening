@@ -3,6 +3,8 @@ package com.sms.service;
 import com.sms.entity.ChatMessage;
 import com.sms.mapper.ChatMessageMapper;
 import com.sms.service.llm.LlmService;
+import com.sms.utils.EncryptionKeys;
+import com.sms.utils.EncryptionUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -39,11 +41,12 @@ class ChatServiceTest {
     @Captor
     private ArgumentCaptor<List<LlmService.ChatMessage>> historyCaptor;
 
+    private static final String KEY = "test-secret-key-that-is-at-least-32-bytes-long-for-testing";
     private ChatService chatService;
 
     @BeforeEach
     void setUp() {
-        chatService = new ChatService(chatMessageMapper, llmService, consentService, "test-secret-key-that-is-at-least-32-bytes-long-for-testing");
+        chatService = new ChatService(chatMessageMapper, llmService, consentService, EncryptionKeys.forTests(KEY));
         lenient().when(llmService.empathyReply(anyLong(), anyString(), anyList()))
                 .thenReturn("mock reply");
     }
@@ -149,6 +152,27 @@ class ChatServiceTest {
         List<LlmService.ChatMessage> history = historyCaptor.getValue();
 
         assertTrue(history.isEmpty());
+    }
+
+    @Test
+    @DisplayName("危机关键词返回固定安全提示，不调用模型")
+    void send_crisisKeywordSkipsModelAndStoresBoundCiphertext() {
+        String reply = chatService.send(1L, "我不想活了");
+
+        assertTrue(reply.contains("12356"));
+        verifyNoInteractions(llmService);
+        ArgumentCaptor<ChatMessage> saved = ArgumentCaptor.forClass(ChatMessage.class);
+        verify(chatMessageMapper, times(2)).insert(saved.capture());
+        ChatMessage user = saved.getAllValues().get(0);
+        ChatMessage assistant = saved.getAllValues().get(1);
+        assertEquals("USER", user.getRole());
+        assertEquals("ASSISTANT", assistant.getRole());
+        assertTrue(user.getContent().startsWith("v1:"));
+        assertFalse(user.getContent().contains("不想活"));
+        EncryptionKeys keys = EncryptionKeys.forTests(KEY);
+        assertEquals("我不想活了", keys.decryptForUser(user.getContent(), 1L));
+        assertEquals(reply, keys.decryptForUser(assistant.getContent(), 1L));
+        assertThrows(EncryptionUtil.DecryptionException.class, () -> keys.decryptForUser(user.getContent(), 2L));
     }
 
     private ChatMessage msg(Long id, String role, String content) {
