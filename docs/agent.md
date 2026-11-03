@@ -361,3 +361,12 @@
 - 数据影响：无。未改表，未写业务数据。
 - 未完成事项：学生聊天页开场白仍是「心理陪伴助手」，本次没有改界面文案。密钥轮换和浏览器端到端仍未做。
 - 下一步：合并前看 PR 中的 A、B 差异即可；不要把这次提示词改动写成筛查规则或危机门变更。
+
+### 2026-11-03：通读项目文档并核对一致性与当前状态
+
+- 完成：按 `docs/README.md` 顺序通读 17 份文档（根 `README`、总架构、22 条 ADR、领域模型、类设计、三份角色模块、整体验收、部署核对、专业审核材料、`docs/agents/` 三份约定、两份 `docs/history/`）。核对工作区：`master` 与 `origin/master` 同步，已跟踪文件无修改，仅有 8 个未跟踪产物（`backend/src/test/scripts/__pycache__/`、`db_evidence.txt`、`demo_api_check.json`、`demo_db_check.txt`、`evidence_db.html`、`evidence_tree.html`、`ter`、`tree.txt`），未清理。
+- 发现四处文档偏差（只记录，未修改）：① [ADR-019](adr.md) 第 7 条仍写「问答与聊天共用每用户每分钟 20 次限流桶」，与 [知识问答](modules-student.md#knowledge-query) 的「额度与陪伴聊天独立」及 `StudentKnowledgeService` 调用独立 `RateLimiter.tryAcquireKnowledge` 不符，属 2026-10-28 独立限流修改后 ADR 未同步。② 根 `README` 只到「后端 221／前端 87」（2026-10-28），最新 238／89 仅记在本文件 2026-11-02 条目。③ [部署核对](deployment-readiness.md) 标「整理日期 2026-10-28」，正文已含 2026-11-02 的 ADR-022 密钥环与 Cookie 内容。④ `severity` 档位：代码含 `MODERATELY_SEVERE`（5 档，已核实 `RiskEngine`、`TeacherTaskStatisticsMapper`），`schema.sql` 注释与 [领域模型](domain-model.md) 仍为 4 档，[类设计第 10 节](class-design.md) 已把此项列为待修。
+- 验证：只读核对上述四点的源码对应关系；未运行测试、未启动应用、未连接业务数据库、未修改代码。
+- 数据影响：仅追加本条交接；未改业务代码、配置、数据库或其它文档。
+- 未完成事项：四处文档偏差未修；密钥轮换、浏览器端到端、专业审核、正式部署仍按既有记录待办。
+- 下一步：等用户指定先修文档偏差还是继续其它工作；若改 ADR-019，按 ADR 惯例保留原决定并加「后续说明」，不直接改写历史正文。
