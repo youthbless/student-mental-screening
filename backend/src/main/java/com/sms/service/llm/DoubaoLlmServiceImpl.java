@@ -42,11 +42,37 @@ public class DoubaoLlmServiceImpl implements LlmService {
 
     @Override
     public String empathyReply(Long userId, String userMsg, List<ChatMessage> history) {
-        String content = chatWithHistory(PromptTemplates.EMPATHY_SYSTEM, userMsg, history);
+        String content = chatWithHistory(
+                PromptTemplates.EMPATHY_SYSTEM,
+                wrapUserMessage(userMsg),
+                wrapHistoricalUserMessages(history));
         if (content == null) {
             return FallbackTemplates.empathyFallback();
         }
         return cleanReply(content);
+    }
+
+    /**
+     * 调用模型前把学生原文包进 user-message。转义与 {@link PromptTemplates#xml} 相同。
+     * 只包将作为 user 发出的内容；助手历史保持原样。危机关键词门在 ChatService，这里不判断。
+     */
+    private static String wrapUserMessage(String text) {
+        return "<user-message>" + PromptTemplates.xml(text) + "</user-message>";
+    }
+
+    private static List<ChatMessage> wrapHistoricalUserMessages(List<ChatMessage> history) {
+        if (history == null || history.isEmpty()) {
+            return history;
+        }
+        List<ChatMessage> wrapped = new ArrayList<>(history.size());
+        for (ChatMessage message : history) {
+            if ("ASSISTANT".equalsIgnoreCase(message.getRole())) {
+                wrapped.add(message);
+            } else {
+                wrapped.add(new ChatMessage(message.getRole(), wrapUserMessage(message.getContent())));
+            }
+        }
+        return wrapped;
     }
 
     @Override
