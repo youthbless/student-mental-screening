@@ -32,7 +32,7 @@
         <el-card class="section">
           <h3>本任务待复核</h3>
           <p><strong>{{ statistics.pendingRecordCount }}</strong> 条记录，涉及 <strong>{{ statistics.pendingStudentCount }}</strong> 名学生。</p>
-          <p class="hint">仅含本任务固定批次、当前可统计学生的 PENDING 记录。“信息待核实”仍计入；不混入其他任务或无任务历史记录。条数与人数可能不同。</p>
+          <p class="hint">仅含本任务固定批次、当前可统计学生的已有 PENDING 预警，是这些记录的计数，不是另一次测量。“信息待核实”仍计入；不混入其他任务或无任务历史记录。条数与人数可能不同。</p>
         </el-card>
         <el-card class="section">
           <h3>独立安全关注（含未完成者）</h3>
@@ -43,7 +43,7 @@
           </div>
           <p class="hint">单份 PHQ-9 的安全关注也计入；仅 GAD-7、旧版、未知版本或缺少有效依据保持未知。已复核不消除安全关注，未触发也不等于已确认安全。</p>
         </el-card>
-        <p class="section hint">以下三个分布只统计两份已完成且来源与受支持规则版本匹配的 <strong>{{ statistics.classifiableCount }}</strong> 人。未完成者不进入分布；未知值不按当前参数补算。规则版本：{{ statistics.ruleVersion }}。</p>
+        <p class="section hint">以下三个分布只统计两份已完成且来源与受支持规则版本匹配的 <strong>{{ statistics.classifiableCount }}</strong> 人。症状程度汇总的是已保存的量表程度，不是另一次测量，也不是新的预警记录。未完成者不进入分布；未知值不按当前参数补算。规则版本：{{ statistics.ruleVersion }}。</p>
         <el-card class="section"><h3>本轮关注方向（人）</h3><el-table :data="distribution(statistics.focusCounts,FOCUS_TEXT)"><el-table-column prop="label" label="关注方向" min-width="210" /><el-table-column label="人数" width="80"><template #default="{row}">{{ row.count }}</template></el-table-column><el-table-column label="分布"><template #default="{row}"><div class="bar"><span :style="{width:barWidth(row.count,statistics.classifiableCount)}"></span></div></template></el-table-column></el-table></el-card>
         <div class="severity-grid section">
           <el-card><h3>PHQ-9 症状程度（人）</h3><el-table :data="severityDistribution(statistics.phq9SeverityCounts)"><el-table-column prop="label" label="程度" /><el-table-column prop="count" label="人数" width="80" /></el-table></el-card>

@@ -96,4 +96,4 @@ flowchart TB
 
 `v1` 永远是 `ENCRYPTION_KEY`。可选的 `ENCRYPTION_KEY_V2` 登记为 `v2`。新密文使用 `ENCRYPTION_ACTIVE_VERSION`。量表作答 JSON，以及评估报告里的 AI 摘要和建议，用 AES-GCM 加密，附加认证数据是用户 ID。聊天正文和补充信息自述的新写入同样绑定用户 ID。没有 `vN:` 前缀的旧明文仍按明文读。更早、没有用户绑定的聊天和自述密文，读取时仍可按无附加数据的历史密文解开。规则说明、选项码和教师复核备注仍是明文。轮换时保留 v1 种子。
 
-登录和注册的 JSON 不返回 JWT，只写入名为 `sms_token` 的 httpOnly Cookie。登出按相同的 Path、Secure、HttpOnly、SameSite 清除该 Cookie，并递增 `tokenVersion`。拦截器优先读 Cookie，仍接受 `Authorization: Bearer`，供非浏览器客户端使用。学生自助注册默认关闭（`SMS_REGISTRATION_ENABLED` 默认 false）。
+登录和注册的 JSON 不返回 JWT，只写入名为 `sms_token` 的 httpOnly Cookie。`SMS_COOKIE_SECURE` 默认 true；`http://localhost` 演示须设为 false，否则浏览器不保存这枚 Cookie。登出按相同的 Path、Secure、HttpOnly、SameSite 清除该 Cookie，并只递增 `token_version` 这一列。拦截器优先读 Cookie，仍接受 `Authorization: Bearer`，供非浏览器客户端使用。学生自助注册默认关闭（`SMS_REGISTRATION_ENABLED` 默认 false）。

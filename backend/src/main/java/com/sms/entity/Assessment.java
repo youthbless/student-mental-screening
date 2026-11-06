@@ -28,7 +28,7 @@ public class Assessment {
 
     private String aiSuggestion;
 
-    /** 风险等级由风险引擎计算，非 AI 判断 */
+    /** 仅旧报告保存的绿/黄/红。看板饼图只计数这些已有行，不是新的测量，也不是现行预警（SAFETY/REVIEW）。新报告不写此列。 */
     private String riskLevel;
     private String ruleVersion;
     private String focusDirection;

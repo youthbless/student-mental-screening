@@ -63,6 +63,7 @@ student-mental-screening/                 # 聚合父工程（Maven）
 ├── backend/                              # Spring Boot 后端（子模块）
 │   └── src/main/resources/db/schema.sql  # 建表脚本
 ├── frontend/                             # Vue3 前端
+├── scripts/localhost-demo.md             # 仅 localhost 的演示清单（环境变量、Cookie、初始密码）
 ├── docs/                                 # 项目文档（索引见 docs/README.md）
 │   ├── README.md                         # 文档目录
 │   ├── architecture-overview.md          # 答辩用总架构：规则主路径与 AI 旁路
@@ -110,12 +111,12 @@ student-mental-screening/                 # 聚合父工程（Maven）
 mysql -uroot -p < backend/src/main/resources/db/schema.sql
 ```
 
-修改 `.env` 文件中的数据库密码（或修改 `application.yml` 中的 `DB_PASSWORD` 环境变量引用）：
+在 `.env` 中填写数据库密码。默认 JDBC 地址要求 SSL。本机 MySQL 没有 SSL 时，不要改仓库里的 `application.yml`，用 `DB_URL` 整段覆盖，见下方快速配置和 [本机演示清单](scripts/localhost-demo.md)。
 
 ```yaml
 spring:
   datasource:
-    url: jdbc:mysql://localhost:3306/student_mental?...
+    url: "${DB_URL:jdbc:mysql://localhost:3306/student_mental?...&useSSL=true&requireSSL=true}"
     username: root
     password: "${DB_PASSWORD}"  # 在 .env 中填写实际密码
 ```
@@ -162,7 +163,7 @@ mysql -uroot -p -e "source backend/src/main/resources/db/migrations/20261008_scr
 mvn -pl backend spring-boot:run
 ```
 
-后端默认端口 `8080`。账号表为空时，须先配置三个演示账号初始密码，才会初始化账号；已有账号表不会重置账号或密码。
+后端默认端口 `8080`。账号表为空时，须先配置三个演示账号初始密码，才会初始化账号；仓库里没有密码默认值。已有账号表不会重置账号或密码。本机 HTTP 演示的环境变量、Cookie 和启动顺序见 [本机演示清单](scripts/localhost-demo.md)。
 
 ### 3. 启动前端
 
@@ -205,19 +206,25 @@ npm run dev
    Copy-Item .env.example .env
    ```
 
-2. 编辑 `.env` 文件，填写实际值；保留模板中的模型端点配置：
+2. 编辑 `.env` 文件，填写实际值。`DOUBAO_ENDPOINT` 可以不写，未设置时使用 `https://ark.cn-beijing.volces.com/api/v3/chat/completions`。
 
    ```dotenv
    DB_PASSWORD=你的数据库密码
+   # 本机 MySQL 没有 SSL 时取消注释。默认地址要求 useSSL=true&requireSSL=true
+   # DB_URL=jdbc:mysql://localhost:3306/student_mental?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
    # 两个独立随机密钥，建议各不少于 32 字节
    JWT_SECRET=你的随机密钥
    ENCRYPTION_KEY=另一个随机密钥
    LLM_PROVIDER=mock
-   # 本机 HTTP 调试时使用 false，HTTPS 部署使用 true
+   # 仅 http://localhost 演示。HTTPS 保持 true 或不设置
    SMS_COOKIE_SECURE=false
+   # 仅账号表为空时使用。用户名是 admin、student、counselor，不要把真实密码提交到仓库
+   DEFAULT_ADMIN_PASSWORD=请换成管理员演示密码
+   DEFAULT_STUDENT_PASSWORD=请换成学生演示密码
+   DEFAULT_COUNSELOR_PASSWORD=请换成教师演示密码
    ```
 
-3. 后端通过项目内的 `DotenvEnvironmentPostProcessor` 从当前启动目录或其父目录读取 `.env`，系统环境变量优先。按前文从项目根目录启动即可。
+3. 后端通过项目内的 `DotenvEnvironmentPostProcessor` 从当前启动目录或其父目录读取 `.env`，系统环境变量优先。按前文从项目根目录启动即可。只在本机浏览器里演示时，按 [本机演示清单](scripts/localhost-demo.md) 核对上述变量、前后端命令和 Cookie。
 
 `.gitignore` 已忽略 `.env`；提交前仍需确认敏感文件未被手动加入跟踪。
 
@@ -226,16 +233,20 @@ npm run dev
 | 变量            | 必填                 | 默认值       | 说明                       |
 |-----------------|----------------------|--------------|----------------------------|
 | DB_PASSWORD     | **是**               | 无           | MySQL 连接密码，启动时检查非空 |
+| DB_URL          | 否                   | `jdbc:mysql://localhost:3306/student_mental?...&useSSL=true&requireSSL=true&allowPublicKeyRetrieval=false` | 整段覆盖数据源 URL。本机 MySQL 未启用 SSL 时改为 `useSSL=false&allowPublicKeyRetrieval=true` |
 | JWT_SECRET      | **是**               | 无           | JWT 签名密钥，非空白且 UTF-8 编码不少于 32 字节 |
 | ENCRYPTION_KEY  | **是**               | 无           | 密文版本 v1 的派生种子。聊天、补充信息，以及新写入的量表作答和 AI 摘要/建议都用它解密历史 `v1:` 数据；这些新密文是 AES-GCM，附加认证数据为用户 ID。非空白且 UTF-8 不少于 32 字节，必须与 JWT_SECRET 不同。不要直接替换已有密文对应的值 |
 | ENCRYPTION_KEY_V2 | 否                 | 空           | 可选的 v2 种子。轮换时填写新值，并保留 ENCRYPTION_KEY 作为 v1 |
 | ENCRYPTION_ACTIVE_VERSION | 否        | v1           | 新密文使用的版本。设为 v2 前必须已配置 ENCRYPTION_KEY_V2 |
 | SMS_REGISTRATION_ENABLED | 否         | false        | 是否开放学生自助注册。演示与生产保持关闭；本机需要注册页时设为 true |
+| DEFAULT_ADMIN_PASSWORD | 账号表为空时 **是** | 无     | 演示管理员 `admin` 的初始密码。8–64 个字符，UTF-8 不超过 72 字节。仓库不设默认值；已有账号不会被重置 |
+| DEFAULT_STUDENT_PASSWORD | 账号表为空时 **是** | 无   | 演示学生 `student`（学号 `20260001`）的初始密码。约束同上 |
+| DEFAULT_COUNSELOR_PASSWORD | 账号表为空时 **是** | 无 | 演示教师 `counselor` 的初始密码。约束同上 |
 | LLM_PROVIDER    | 否                   | mock         | LLM 模式：mock 或 doubao   |
 | DOUBAO_API_KEY  | 当 provider=doubao   | 无           | 火山方舟 API Key           |
 | DOUBAO_MODEL    | 否                   | doubao-seed-evolving | 模型 ID              |
-| DOUBAO_ENDPOINT | 否                   | 火山方舟端点 | API 端点 URL               |
-| SMS_COOKIE_SECURE | 否                 | true         | Cookie Secure 标志（生产环境 true） |
+| DOUBAO_ENDPOINT | 否                   | `https://ark.cn-beijing.volces.com/api/v3/chat/completions` | 未设置时使用该地址，不会仅因缺少端点而无法启动 |
+| SMS_COOKIE_SECURE | 否                 | true         | Cookie 的 Secure 标志。true 时浏览器只在 HTTPS 发送。`http://localhost` 演示设为 false |
 | CORS_ORIGINS    | 否                   | http://localhost:5173,http://127.0.0.1:5173 | 允许的跨域来源，逗号分隔；部署时按实际前端地址配置，不使用任意来源 |
 
 本机默认只允许上述两个 5173 端口来源；已有环境变量或 `.env` 中的 `CORS_ORIGINS` 会覆盖默认值。使用其他端口时应明确配置实际来源；后端重新构建并重启后生效。
@@ -244,7 +255,7 @@ npm run dev
 
 `EncryptionKeys` 用公开构造器读取 `sms.encryption.key`、`sms.encryption.active-version` 和 `sms.encryption.keys.v2`，该构造器标了 `@Autowired`。类里另有私有构造器，只给 `forTests` 使用，没有改成无参构造器。两个构造器并存时，若不标明注入入口，Spring 会去找不存在的无参构造器。`EncryptionKeysContextTest` 只装载这个类：仅配置 v1 时新密文为 `v1:`；把活跃版本设为 v2 且配置了 v2 种子时，新密文为 `v2:`。新写入的量表作答 JSON、评估 AI 摘要与建议、聊天正文和补充信息自述把用户 ID 当作 AES-GCM 的附加认证数据。更早的聊天和自述密文没有这层绑定，读取时仍可按无附加数据的历史密文解开。规则说明、补充信息里的选项码和教师复核备注仍是明文。
 
-登录和注册成功后，响应 JSON 不含 JWT，令牌只写入名为 `sms_token` 的 httpOnly Cookie（`Path=/`、`SameSite=Lax`，`Secure` 由 `SMS_COOKIE_SECURE` 决定）。登出用同一组属性把该 Cookie 清掉，并把该账号的 `tokenVersion` 加一，使已发出的令牌失效。拦截器优先读这枚 Cookie，仍接受 `Authorization: Bearer`，供非浏览器客户端使用。共情聊天在调用模型之前做危机关键词匹配，命中则保存固定安全提示并跳过模型，不创建教师预警；量表提交仍只按 `RiskEngine` 计分，这条拦截不进入筛查主路径。
+登录和注册成功后，响应 JSON 不含 JWT，令牌只写入名为 `sms_token` 的 httpOnly Cookie（`Path=/`、`SameSite=Lax`，`Secure` 由 `SMS_COOKIE_SECURE` 决定，默认 true）。带 Secure 的 Cookie 只在 HTTPS 下被浏览器保存和发送；用 `http://localhost:5173` 演示时必须设 `SMS_COOKIE_SECURE=false`，否则登录看起来成功，随后请求仍是未登录。HTTPS 演示保持 true。登出用同一组属性把该 Cookie 清掉，并只把该账号的 `token_version` 加一，不回写密码、角色或启停，使已发出的令牌失效。拦截器优先读这枚 Cookie，仍接受 `Authorization: Bearer`，供非浏览器客户端使用。共情聊天在调用模型之前做危机关键词匹配，命中则保存固定安全提示并跳过模型，不创建教师预警；量表提交仍只按 `RiskEngine` 计分，这条拦截不进入筛查主路径。
 
 启动检查和初始化完成前，API 返回 HTTP 503，前端提示服务暂不可用；初始化完成后恢复正常。此机制不持续监测启动后的数据库连接或其他依赖，验收与部署注意事项见 [部署核对清单](docs/deployment-readiness.md)。
 
@@ -259,6 +270,8 @@ npm run dev
 LLM_PROVIDER=doubao
 DOUBAO_API_KEY=你的 API Key
 DOUBAO_MODEL=你的推理接入点 ID 或模型名
+# 可省略。省略时使用 https://ark.cn-beijing.volces.com/api/v3/chat/completions
+# DOUBAO_ENDPOINT=https://ark.cn-beijing.volces.com/api/v3/chat/completions
 ```
 
 > ⚠️ **不要**将 API Key 直接写入 `application.yml` 并提交到 Git。

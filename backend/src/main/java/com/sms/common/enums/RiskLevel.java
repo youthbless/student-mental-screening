@@ -1,7 +1,8 @@
 package com.sms.common.enums;
 
 /**
- * 风险等级（红黄绿三级）
+ * 仅供历史看板饼图使用的绿/黄/红标签。
+ * 饼图计数来自已有旧报告的 risk_level，不是新的测量，也不是现行预警（SAFETY / REVIEW）。
  */
 public enum RiskLevel {
     GREEN("绿", "低风险"),

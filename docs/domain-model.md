@@ -122,7 +122,7 @@ audit_log            — AOP 及账号、班级、知识内容维护事务中的
 - scale_type: VARCHAR(20) PHQ9 / GAD7
 - answers: TEXT JSON 数组
 - total_score: INT
-- severity: VARCHAR(20) NONE/MILD/MODERATE/SEVERE
+- severity: VARCHAR(20)，随该行保存。PHQ-9 为 NONE/MILD/MODERATE/MODERATELY_SEVERE/SEVERE，GAD-7 无 MODERATELY_SEVERE。任务统计只汇总这些已有值，不是另一次测量
 - created_at: DATETIME
 
 #### assessment（评估报告）

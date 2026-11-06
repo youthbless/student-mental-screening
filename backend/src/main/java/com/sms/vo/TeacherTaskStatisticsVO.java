@@ -4,7 +4,7 @@ import lombok.Data;
 import java.time.LocalDateTime;
 import java.util.Map;
 
-/** 仅返回任务元数据和人数／条数，无个人身份、分数明细或共享摘要。 */
+/** 任务元数据，以及按已有作答、报告和预警行汇总的人数／条数。不是新的测量，也不含个人身份、分数明细或共享摘要。 */
 @Data
 public class TeacherTaskStatisticsVO {
     private Long taskId;

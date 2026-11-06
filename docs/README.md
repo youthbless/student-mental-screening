@@ -16,6 +16,7 @@
 | [教师端路径](modules-teacher.md) | T01 授权、S02/T02 任务、T03 摘要、T04 预警、T05 复核、T06 统计 |
 | [整体验收](overall-acceptance.md) | 跨模块联调与证据 |
 | [部署核对](deployment-readiness.md) | 本机演示和正式部署之间的差别 |
+| [本机演示清单](../scripts/localhost-demo.md) | 仅 localhost：环境变量、前后端启动、Cookie 与初始密码 |
 | [专业审核材料](professional-review-package.md) | 量表、规则和知识内容的审核待办 |
 | [工作交接](agent.md) | 代理交接记录 |
 
