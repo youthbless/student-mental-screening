@@ -15,7 +15,9 @@ public interface TeacherTaskStatisticsMapper {
         """)
     TeacherTaskStatisticsVO metadata(@Param("taskId") Long taskId,@Param("teacherId") Long teacherId);
 
-    // 每名可见学生只产生一行。待办先计数，不能 JOIN 明细后放大分类人数。
+    // 每名可见学生只产生一行。程度、关注方向和安全关注都读已保存的量表或报告字段；
+    // 待办条数读已有 risk_record。先计数再汇总，避免 JOIN 多条预警放大人数。
+    // 这些分布是已有记录的汇总，不是另一次独立测量。
     String STUDENT_ROWS = """
         SELECT p.id AS phq9_id,g.id AS gad7_id,p.severity AS phq9_severity,g.severity AS gad7_severity,
           a.focus_direction,a.safety_concern,

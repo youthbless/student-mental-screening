@@ -1,7 +1,7 @@
 <template>
   <div class="dashboard">
     <h2>历史记录统计</h2>
-    <el-alert class="scope-note" title="统计当前负责学生的历史记录。颜色分布只含旧版报告，新报告不计入旧颜色；报告次数和量表各自按记录计数，不能作为确诊人数或患病率。" type="info" :closable="false" />
+    <el-alert class="scope-note" title="统计当前负责学生的历史记录。颜色饼图只计数已有旧版报告，不是新的独立数据；新报告不计入旧颜色。报告次数和量表各自按记录计数，不能作为确诊人数或患病率。" type="info" :closable="false" />
     <el-alert v-if="loadError" class="scope-note" title="统计加载失败，请重试。" type="error" :closable="false" />
     <el-button v-if="loadError" class="scope-note" :loading="loading" @click="loadDashboard">重新加载</el-button>
     <el-row :gutter="16" class="stats">

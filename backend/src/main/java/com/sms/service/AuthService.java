@@ -90,19 +90,15 @@ public class AuthService {
     }
 
     /**
-     * 使该账号已签发的 JWT（含响应体或日志中的 Bearer）失效。Cookie 由控制器按相同属性清除。
+     * 使该账号已签发的 JWT（含响应体或日志中的 Bearer）失效。
+     * 只递增 token_version，避免 updateById 把并发改过的密码、角色或启停写回去。
+     * Cookie 由控制器按相同属性清除。
      */
     public void logout(Long userId) {
         if (userId == null) {
             return;
         }
-        User user = userMapper.selectById(userId);
-        if (user == null) {
-            return;
-        }
-        long current = user.getTokenVersion() == null ? 0L : user.getTokenVersion();
-        user.setTokenVersion(Math.addExact(current, 1L));
-        userMapper.updateById(user);
+        userMapper.incrementTokenVersion(userId);
     }
 
     public UserVO me(Long userId) {

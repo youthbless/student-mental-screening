@@ -11,7 +11,8 @@ spring:
     name: student-mental-screening
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://localhost:3306/student_mental?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=true&requireSSL=true&allowPublicKeyRetrieval=false
+    # 未设置 DB_URL 时仍要求 SSL。本机 MySQL 通常没有 SSL，用 DB_URL 整段覆盖并改为 useSSL=false。
+    url: "${DB_URL:jdbc:mysql://localhost:3306/student_mental?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=true&requireSSL=true&allowPublicKeyRetrieval=false}"
     username: root
     password: "${DB_PASSWORD}"
   jackson:
@@ -37,7 +38,8 @@ llm:
   doubao:
     api-key: "${DOUBAO_API_KEY:}"
     model: "${DOUBAO_MODEL:doubao-seed-evolving}"
-    endpoint: "${DOUBAO_ENDPOINT}"
+    # 未设置 DOUBAO_ENDPOINT 时使用火山方舟兼容地址，避免仅因缺少端点而无法启动。mock 模式不会调用它。
+    endpoint: "${DOUBAO_ENDPOINT:https://ark.cn-beijing.volces.com/api/v3/chat/completions}"
     timeout-ms: 30000
 
 sms:

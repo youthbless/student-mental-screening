@@ -27,6 +27,7 @@ public class ScaleRecord {
 
     private Integer totalScore;
 
+    /** 随本行保存的症状程度。PHQ-9 五档含 MODERATELY_SEVERE，GAD-7 四档。任务统计只汇总已有行。 */
     private String severity;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")

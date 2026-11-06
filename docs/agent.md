@@ -370,3 +370,11 @@
 - 数据影响：仅追加本条交接；未改业务代码、配置、数据库或其它文档。
 - 未完成事项：四处文档偏差未修；密钥轮换、浏览器端到端、专业审核、正式部署仍按既有记录待办。
 - 下一步：等用户指定先修文档偏差还是继续其它工作；若改 ADR-019，按 ADR 惯例保留原决定并加「后续说明」，不直接改写历史正文。
+
+### 2026-11-06：五项答辩演示加固
+
+- 完成：① `DOUBAO_ENDPOINT` 未设置时使用火山方舟兼容地址，Mock 演示不再因缺少端点无法启动。README 快速配置、环境变量表、`.env.example` 与该默认值对齐，并写明空账号库的 `admin`／`student`／`counselor` 初始密码必须来自三个环境变量，仓库不提供密码默认值。② 数据源可用 `DB_URL` 整段覆盖；未设置时仍要求 SSL。README、`.env.example` 和 [本机演示清单](../scripts/localhost-demo.md) 写明本机无 SSL 的 MySQL 如何改为 `useSSL=false`。③ 登出改为 `UserMapper.incrementTokenVersion`，SQL 只执行 `token_version = token_version + 1`，不再 `updateById` 整行回写。④ `SMS_COOKIE_SECURE` 默认仍为 true；控制器缺省值从 false 改为 true，与 `application.yml` 一致。清单说明 `http://localhost` 必须设为 false，否则浏览器不保存 Cookie。⑤ 历史颜色饼图和任务症状程度的注释与界面说明改为「汇总已有记录」，不再写成待做的新独立数据。`schema.sql` 的 `severity` 注释改为 PHQ-9 五档；`risk_record.level` 注释改为现行 SAFETY／REVIEW。领域模型和类设计第 10 节同步。上文 2026-11-03 记下的另外三处文档偏差未改。
+- 验证：`mvn -pl backend test` 244 项通过、失败 0（原 243 项加上登出只更新版本的测试）。`AuthService.logout` 已无 `updateById`。`application.yml` 含 `DOUBAO_ENDPOINT` 默认地址、`DB_URL` 和 `SMS_COOKIE_SECURE` 默认 true。README 快速配置、环境变量表和 `scripts/localhost-demo.md` 已更新。本环境没有 `frontend/node_modules`，未跑前端测试；没有本机 MySQL，未启动浏览器核对文案。
+- 数据影响：无。未连接数据库，未改表结构。`schema.sql` 只改新建库的列注释，已有库不会因此更新注释。
+- 未完成事项：浏览器端到端、密钥轮换、ADR-019 限流表述、README 进度数字和部署清单日期仍未处理。
+- 下一步：本机按 `scripts/localhost-demo.md` 配 `DB_URL` 与 `SMS_COOKIE_SECURE=false` 后，用三个演示账号点一次登录和登出。答辩时把饼图和程度分布说成已有记录的汇总。

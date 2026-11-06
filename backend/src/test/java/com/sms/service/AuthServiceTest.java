@@ -5,6 +5,7 @@ import com.sms.dto.LoginRequest;
 import com.sms.entity.User;
 import com.sms.mapper.UserMapper;
 import com.sms.security.JwtUtil;
+import org.apache.ibatis.annotations.Update;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
@@ -36,13 +37,26 @@ class AuthServiceTest {
         assertFalse(result.getUser().toString().contains(user.getPassword()));
     }
 
-    @Test void logoutBumpsTokenVersionSoEarlierBearerStopsMatching() {
+    @Test void logoutIncrementsTokenVersionWithoutRewritingOtherColumns() throws Exception {
         UserMapper users = mock(UserMapper.class);
-        User user = account(); user.setTokenVersion(4L);
-        when(users.selectById(7L)).thenReturn(user);
         new AuthService(users, mock(JwtUtil.class), mock(ConsentService.class)).logout(7L);
-        assertEquals(5L, user.getTokenVersion());
-        verify(users).updateById(user);
+        verify(users).incrementTokenVersion(7L);
+        verify(users, never()).updateById(any(User.class));
+        verify(users, never()).selectById(any());
+        String sql = String.join(" ", UserMapper.class.getMethod("incrementTokenVersion", Long.class)
+                .getAnnotation(Update.class).value()).toLowerCase();
+        assertTrue(sql.contains("set token_version = token_version + 1"));
+        assertFalse(sql.contains("password"));
+        assertFalse(sql.contains("real_name"));
+        assertFalse(sql.contains("role"));
+        assertFalse(sql.contains("enabled"));
+        assertFalse(sql.contains("student_no"));
+    }
+
+    @Test void logoutWithoutUserIdDoesNotTouchTheAccount() {
+        UserMapper users = mock(UserMapper.class);
+        new AuthService(users, mock(JwtUtil.class), mock(ConsentService.class)).logout(null);
+        verifyNoInteractions(users);
     }
 
     private User account() {

@@ -30,12 +30,13 @@ public class AuthController {
 
     private final AuthService authService;
     private final int expireHours;
+    /** 与 application.yml 一致，缺省为 true。本机 HTTP 演示须设 SMS_COOKIE_SECURE=false，否则浏览器不保存 Cookie。 */
     private final boolean cookieSecure;
     private final boolean registrationEnabled;
 
     public AuthController(AuthService authService,
                           @Value("${jwt.expire-hours:24}") int expireHours,
-                          @Value("${sms.cookie.secure:false}") boolean cookieSecure,
+                          @Value("${sms.cookie.secure:true}") boolean cookieSecure,
                           @Value("${sms.registration.enabled:false}") boolean registrationEnabled) {
         this.authService = authService;
         this.expireHours = expireHours;

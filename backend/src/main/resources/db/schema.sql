@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS scale_record (
     scale_type  VARCHAR(20) NOT NULL COMMENT '量表类型：PHQ9/GAD7',
     answers     TEXT COMMENT '各题得分 JSON；新写入为 vN: AES-GCM 密文，历史明文仍可读',
     total_score INT COMMENT '总分',
-    severity    VARCHAR(20) COMMENT '严重程度：NONE/MILD/MODERATE/SEVERE',
+    severity    VARCHAR(20) COMMENT '随本行保存的症状程度。PHQ-9：NONE/MILD/MODERATE/MODERATELY_SEVERE/SEVERE；GAD-7 无 MODERATELY_SEVERE',
     created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
     KEY idx_scale_user (user_id),
     UNIQUE KEY uk_scale_batch_type (user_id, batch_id, scale_type)
@@ -125,7 +125,7 @@ CREATE TABLE IF NOT EXISTS assessment (
     review_required TINYINT(1),
     review_reasons TEXT,
     intake_snapshot TEXT,
-    risk_level      VARCHAR(20) COMMENT '风险等级：GREEN/YELLOW/RED（由风险引擎计算，非 AI）',
+    risk_level      VARCHAR(20) COMMENT '仅旧报告的 GREEN/YELLOW/RED。看板饼图只计数这些已有行；新报告不写，不是现行预警',
     created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
     KEY idx_assessment_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='评估报告';
@@ -148,7 +148,7 @@ CREATE TABLE IF NOT EXISTS risk_record (
     batch_id VARCHAR(36),
     task_id BIGINT,
     rule_version VARCHAR(60),
-    level         VARCHAR(20) COMMENT '风险等级：RED/YELLOW',
+    level         VARCHAR(20) COMMENT '现行预警：SAFETY/REVIEW；RED/YELLOW 仅为历史。统计待办只计数已有行',
     reason        VARCHAR(500) COMMENT '触发原因',
     status        VARCHAR(20) DEFAULT 'PENDING' COMMENT '处置状态：PENDING/REVIEWED',
     reviewer_id   BIGINT COMMENT '审核人ID',

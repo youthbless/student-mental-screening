@@ -218,7 +218,7 @@ public class ScaleService {
         String suggestion = initialAi.getSuggestion();
         assessment.setAiSummary(encryptionKeys.encryptForUser(summary, userId));
         assessment.setAiSuggestion(encryptionKeys.encryptForUser(suggestion, userId));
-        // 新报告不写旧颜色等级，避免混入历史颜色分布。
+        // 新报告不写旧颜色等级。历史饼图只计数已有旧行，不能把新报告说成另一套颜色数据。
         assessment.setCreatedAt(LocalDateTime.now());
         assessmentMapper.insert(assessment);
         assessment.setAiSummary(summary);

@@ -33,9 +33,10 @@
 
   2026-10-28 针对密钥校验和账号初始化共 8 项单元测试通过；[独立数据库验收](../backend/target/initial-account-verification/20261028-100043/result.json)通过 6 项，其中短 JWT 密钥和短加密密钥分别阻止启动且未创建账号，合规测试配置可登录，已有账号重启后保持不变。本次未读取现有业务密钥或修改业务库。
 - [ ] 按目标前端实际来源配置 `CORS_ORIGINS`；环境变量或 `.env` 中已有值会覆盖本机默认配置。默认仅允许 `localhost:5173` 和 `127.0.0.1:5173`；其他端口及部署环境需显式核定，不使用无约束的通配来源。
-- [ ] 配置并验证 HTTPS、证书及安全 Cookie；`SMS_COOKIE_SECURE` 默认 `true`，本地 HTTP 调试与实际 HTTPS 部署需分别确认浏览器登录行为。登录响应不返回 JWT，只写入 httpOnly Cookie；登出按相同属性清除该 Cookie，并递增 `tokenVersion`。限制数据库及后端网络可达范围，检查反向代理和访问日志是否暴露敏感数据。
+- [ ] 配置并验证 HTTPS、证书及安全 Cookie；`SMS_COOKIE_SECURE` 默认 `true`。浏览器只在 HTTPS 下保存并发送带 Secure 的 Cookie，因此 `http://localhost` 演示须设为 `false`，HTTPS 保持 `true`。步骤见 [本机演示清单](../scripts/localhost-demo.md)。登录响应不返回 JWT，只写入 httpOnly Cookie；登出按相同属性清除该 Cookie，并只递增 `tokenVersion`。限制数据库及后端网络可达范围，检查反向代理和访问日志是否暴露敏感数据。
+- [ ] 数据源默认 JDBC 地址要求 SSL。本机 MySQL 未启用 SSL 时，用 `DB_URL` 整段覆盖，并在查询参数中使用 `useSSL=false&allowPublicKeyRetrieval=true`。不要为了演示去改仓库里的 `application.yml`。`DOUBAO_ENDPOINT` 未设置时使用火山方舟兼容地址，Mock 演示不必填写。
 - [ ] 注册和登录限流默认按直接连接地址计算，不直接采信客户端转发头；经过同一代理的用户可能共享每分钟额度，登录成功和失败均计数。计数保存在单个进程内，重启后清空、多实例不共享；目标环境如需客户端级限流，应先配置可信代理和适当的共享限流措施并验证，详见[账号管理](modules-admin.md#account-management)。
-- [ ] 模型默认 `mock`；如需真实模型，先确认服务、费用、数据发送范围、密钥、故障兜底及授权，在目标环境单独验证。模型不决定固定规则的风险判断，不能把 Mock 结果描述为真实模型验收。
+- [ ] 模型默认 `mock`；如需真实模型，先确认服务、费用、数据发送范围、密钥、故障兜底及授权，在目标环境单独验证。`DOUBAO_ENDPOINT` 可省略，省略时使用 `https://ark.cn-beijing.volces.com/api/v3/chat/completions`。模型不决定固定规则的风险判断，不能把 Mock 结果描述为真实模型验收。
 
 ## 数据库、备份与发布
 

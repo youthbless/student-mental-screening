@@ -55,7 +55,8 @@ public class DashboardService {
 
     private List<Map<String, Object>> riskDistribution(Long teacherId) {
         QueryWrapper<Assessment> qw = scope.students(new QueryWrapper<>(), "assessment.user_id", teacherId);
-        // 旧颜色分布只统计旧报告；新版独立维度另待 T06，不能混合两个口径。
+        // 饼图只计数 rule_version 为空的旧报告行（绿/黄/红）。这是已有记录的汇总，不是新的样本。
+        // 不混入现行预警（SAFETY/REVIEW），也不代替 T06 对已保存症状程度的汇总。
         qw.isNull("rule_version");
         qw.select("risk_level AS level", "COUNT(*) AS cnt").groupBy("risk_level");
         List<Map<String, Object>> rows = assessmentMapper.selectMaps(qw);
