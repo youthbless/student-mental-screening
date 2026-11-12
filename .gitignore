@@ -39,6 +39,10 @@ node_modules/
 frontend/dist/
 frontend/.vite/
 
+### Python 测试脚本缓存 ###
+__pycache__/
+*.py[cod]
+
 ### 环境变量与密钥文件 ###
 .env
 .env.*
