@@ -115,6 +115,9 @@ public class DoubaoLlmServiceImpl implements LlmService {
             ObjectNode body = objectMapper.createObjectNode();
             body.put("model", d.getModel());
             body.put("temperature", temperature);
+            // 关闭深度思考：本系统所有调用（共情、量表分析、知识问答）均为固定格式输出，
+            // 深度思考实测耗时约 45s，会超出同步链路 30s 超时（前端与 LlmProperties 均为 30s）；关闭后约 7s。
+            body.putObject("thinking").put("type", "disabled");
 
             ArrayNode messages = body.putArray("messages");
             // system
