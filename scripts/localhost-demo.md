@@ -1,61 +1,44 @@
-# 本机 HTTP 演示清单
+# 本机演示清单
 
-只用于毕业答辩前在本机浏览器里走通演示。不要把这里的取值用于对外访问的环境。仓库不保存真实密码。
+适用范围是本机毕业答辩。首次安装 Java 17、Maven、Node.js 和 MySQL 8 后，按[快速启动](../README.md#快速启动)建库并运行。
 
-## 要设置的环境变量
+## 配置 `.env`
 
-在项目根目录把 `.env.example` 复制为 `.env`。至少填写：
+首次将根目录的 [模板](../.env.example) 复制为 `.env`。已有配置按下面的表核对。后端从启动目录或上一层读取 `.env`，系统环境变量优先。
 
-| 变量 | 本机演示 |
+| 变量 | 怎么填 |
 | --- | --- |
-| `DB_PASSWORD` | 本机 MySQL 密码。启动时不能为空 |
-| `DB_URL` | 本机 MySQL **没有 SSL** 时必须设置，整段覆盖默认地址。见下方示例 |
-| `JWT_SECRET` | 随机字符串，UTF-8 至少 32 字节，且与 `ENCRYPTION_KEY` 不同 |
-| `ENCRYPTION_KEY` | 另一个随机字符串，UTF-8 至少 32 字节 |
-| `LLM_PROVIDER` | `mock`。不必填写豆包 Key |
-| `SMS_COOKIE_SECURE` | `false`。只用于 `http://localhost` 或 `http://127.0.0.1` |
-| `DEFAULT_ADMIN_PASSWORD` | 账号表为空时必填。用户名 `admin` |
-| `DEFAULT_STUDENT_PASSWORD` | 账号表为空时必填。用户名 `student`，学号 `20260001` |
-| `DEFAULT_COUNSELOR_PASSWORD` | 账号表为空时必填。用户名 `counselor`（教师） |
-
-三个初始密码各自 8–64 个字符，UTF-8 不超过 72 字节。账号表里已经有人时，改这些变量不会重置密码。
-
-`DOUBAO_ENDPOINT` 可以不写。未设置时使用 `https://ark.cn-beijing.volces.com/api/v3/chat/completions`，Mock 模式不会去调用它。
-
-本机未启用 SSL 的 MySQL 示例（按实际端口和库名修改）：
+| `DB_PASSWORD` | 本机 MySQL 密码。默认用户名为 `root` |
+| `DB_URL` | 默认连接本机 `student_mental`，要求 SSL。本机 MySQL 未启用 SSL 时，用下方 URL 覆盖 |
+| `JWT_SECRET`、`ENCRYPTION_KEY` | 两个不同的随机值，各至少 32 个 UTF-8 字节。已有加密数据须保留对应种子 |
+| `SMS_COOKIE_SECURE` | 默认 `true`。本机 HTTP 演示可用 `false`，对外 HTTPS 保持 `true`。Chromium 对 `localhost` 有例外 |
+| `SMS_REGISTRATION_ENABLED` | 默认 `false`。需要演示自助注册时才开启 |
+| `CORS_ORIGINS` | 默认允许本机 `localhost:5173` 和 `127.0.0.1:5173`。换端口时填实际来源 |
+| `LLM_PROVIDER` | 默认 `mock`。如需真实模型，设 `doubao` 并配置 `DOUBAO_API_KEY` |
+| `DOUBAO_MODEL`、`DOUBAO_ENDPOINT` | 可选。默认模型为 `doubao-seed-evolving`，端点见模板 |
 
 ```dotenv
 DB_URL=jdbc:mysql://localhost:3306/student_mental?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
 ```
 
-未设置 `DB_URL` 时，默认地址带 `useSSL=true&requireSSL=true&allowPublicKeyRetrieval=false`。那种地址连不上没有 SSL 的本机 MySQL。
+`.env` 的值直接填写。双引号会被当作值的一部分，曾导致豆包返回 401。将真实密钥留在本机。
 
-## Cookie
+## 空库演示账号
 
-`SMS_COOKIE_SECURE` 默认是 `true`。登录令牌只写在名为 `sms_token` 的 httpOnly Cookie 里，响应 JSON 不含 JWT。
+| 用户名 | 配置变量 |
+| --- | --- |
+| `admin` | `DEFAULT_ADMIN_PASSWORD` |
+| `student`，学号 `20260001` | `DEFAULT_STUDENT_PASSWORD` |
+| `counselor` | `DEFAULT_COUNSELOR_PASSWORD` |
 
-- `true`：Cookie 带 Secure。浏览器只在 HTTPS 下保存并发送它。用 `http://localhost:5173` 时，登录请求可能返回成功，但随后页面仍是未登录。
-- `false`：仅本机 HTTP 演示。浏览器会在 `http://localhost` 和 `http://127.0.0.1` 带回这枚 Cookie。
-- 对外或 HTTPS 演示保持 `true`，不要为了省事在可被他人访问的 HTTP 上关掉 Secure。
+每个密码为 8–64 个字符，最多 72 个 UTF-8 字节。已有账号库保留原密码。
 
-登出会按同一组 Path、Secure、HttpOnly、SameSite 清掉 Cookie，并且只把 `token_version` 加一。
+## 彩排
 
-## 怎么启动
+1. 启动后端 8080 和前端 5173。初始化完成前，API 会返回 503。
+2. 管理员检查班级、负责教师和学生名单。
+3. 教师发布新任务，选一个未来的截止时间。
+4. 学生签署同意，保存补充信息，完成两份量表并查看报告。
+5. 教师查看任务统计。演示场景触发预警时，再查看依据并完成复核。
 
-全新库先执行 `backend/src/main/resources/db/schema.sql`。已有库不要重复跑增量迁移，见 README。
-
-```bash
-mvn -pl backend spring-boot:run
-```
-
-另开一个终端：
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-浏览器打开 `http://localhost:5173`。前端把 `/api` 代理到后端 `8080`。启动检查完成前接口返回 503。
-
-空账号库用上面三个用户名和你在 `.env` 里写的密码登录。管理员进账号管理，教师进负责班级，学生进筛查任务。教师没有负责班级时列表为空，需要管理员先建班并分配学生。
+先用 Mock 跑完主流程。真实模型只在展示模型生成文案或知识问答时单独核对。
