@@ -671,3 +671,22 @@
 - 更正：本机已有 Maven，位于 `D:\softtools\apache-maven-3.8.2\bin\mvn.cmd`（未加入 PATH，此前只检索 PATH、Program Files 和 JetBrains 目录，误判为没有 Maven）。用它在离线模式下跑 `CrisisKeywordsTest` 与 `DoubaoReplyGuardTest` 5 项通过；此前临时下载的 3.9.9 已删除，后续直接用本机 Maven。
 - 未完成事项：`DOUBAO_API_KEY` 是否为历史泄露值仍待核对；工作区剩余未提交改动的范围待确认。
 - 下一步：决定剩余未提交改动的提交范围。
+
+### 2026-12-09 提交与清理收尾（本条未提交）
+
+- 提交与推送：`4bdf299`（六项修复、四项低危修复与新增测试）、`4783d32`（交接记录：隔离数据清理与本机 Maven 路径更正）、`4a5d3ec`（UI-R02 提交失败恢复、`verify-screening-recovery.py`、`docs/system-test.md`、文档同步、删除 csv-visualizer 示例输出）。已推送到 GitHub（`origin`，`3856d9a..4a5d3ec`）。Gitee 推送失败，报 `Permission denied (publickey)`：本机 `~/.ssh` 只有 `known_hosts`、没有私钥，`ssh-agent` 未运行；用户决定不再同步 Gitee。
+- 清理：两轮隔离 `mysql-data`、今日 `STOP` 控制文件、临时 Maven 3.9.9 与 `javac` 校验目录已删除；随后按用户要求删除 `backend-run.log`、`demo-backend.log`、`frontend-dev.log`、`backend/src/test/scripts/__pycache__/`、`backend/target/`（含全部验证结果与日志）和 `frontend/dist/`。
+- 本机 Maven：`D:\softtools\apache-maven-3.8.2\bin\mvn.cmd`（未加入 PATH），离线可跑本项目测试。
+- 未完成事项：本条记录本身未提交；`DOUBAO_API_KEY` 是否为历史泄露值仍待核对；`backend/target` 与 `frontend/dist` 已删除，再次运行服务前需重新 `mvn -o package -DskipTests` 与 `npm run build`。
+- 下一步：需要跑服务或端到端脚本前先重新构建；由用户决定何时提交本条记录。
+
+### 2026-12-09 DOUBAO_API_KEY 泄露核对
+
+- 方法：在全部历史提交中检索当前 `.env` 的 `DOUBAO_API_KEY`，只输出提交号与文件名，不打印密钥。
+- 结论：当前值出现在 7 个历史提交中（`2360031`、`dd9a975`、`c64882a`、`20b3cb9`、`4728e85`、`6dacf54` 的 `security-check.md`，以及 `c780d96` 的 `.env.example`），说明它就是 2026-09 泄露的那个 Key。2026-11-12 交接记录里“已轮换”的说法不成立。当前 HEAD 与 `.env` 本身都不含该值（`.env` 未被跟踪）。
+- 仓库已公开推送到 GitHub，历史中的旧值任何人可读，只能靠吊销使其失效，换 `.env` 不足以止损。
+- 处理：用户已在火山方舟控制台更换 Key 并更新 `.env`（2026-12-09）。旧 Key 是否已吊销由用户在控制台确认；历史提交中的旧值仍在公开仓库，只能靠吊销失效。核对后确认工作区与 HEAD 的受跟踪文件都不含 `ark-` 形式的密钥，`.env` 仍被忽略。
+- 实测：重新 `mvn -o package -DskipTests` 后以 `LLM_PROVIDER=doubao` 启动后端（连本机 3306 库），注册测试学生 `zz_keytest`、签署同意并发送聊天，两次都拿到真实模型回复，日志无豆包调用失败告警；结论是新 Key 可用。
+- 清理：测试账号 `zz_keytest`（id 7，学号 20269999）的 4 条聊天记录、1 条同意记录、3 条审计记录（学生注册、用户登录）和 `sys_user` 行已从本机 `student_mental` 库删除，复查四张表均为 0 行。
+- 决定：`ENCRYPTION_KEY`、`ENCRYPTION_KEY_V2`、`JWT_SECRET`、`DB_PASSWORD` 不再做历史泄露核对（用户 2026-12-09 确认）。`frontend/dist` 仍已删除（`backend/target` 已重新构建，含 jar）。
+- 下一步：需要跑前端时重新 `npm run build`；由用户决定何时提交本条交接记录。
