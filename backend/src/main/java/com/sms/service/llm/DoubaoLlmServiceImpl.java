@@ -161,37 +161,42 @@ public class DoubaoLlmServiceImpl implements LlmService {
     }
 
     /**
-     * 清理豆包回复：去除思考过程、花括号、多余空白，只保留正式回复。
+     * 清理豆包回复：只去首尾空白，并在整段被花括号包裹时去掉外层包裹。
+     * 深度思考已在请求中关闭，回复本身即正式内容，不再按空行截取末段，
+     * 避免多段共情与求助建议被截掉；正文中的花括号也不再改写。
      */
     private String cleanReply(String content) {
         if (content == null) {
             return null;
         }
-        // 1. 去除花括号包裹的内容，如 {回复内容}
-        content = content.replaceAll("\\{([^}]*)\\}", "$1");
-        // 2. 按空行分段，取最后一段非空内容（去除思考过程）
-        String[] parts = content.split("\n\n+");
-        String result = content;
-        for (int i = parts.length - 1; i >= 0; i--) {
-            String trimmed = parts[i].trim();
-            if (!trimmed.isEmpty()) {
-                result = trimmed;
-                break;
-            }
+        String trimmed = content.trim();
+        if (trimmed.length() >= 2 && trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            trimmed = trimmed.substring(1, trimmed.length() - 1).trim();
         }
-        return result.trim();
+        return trimmed;
+    }
+
+    /** 只接受非空白文本节点；缺失、非文本（对象、数组、null）与空白串都返回 null，交给调用方回退兜底文案。 */
+    private static String textOrNull(JsonNode node) {
+        if (node == null || !node.isTextual()) {
+            return null;
+        }
+        String text = node.asText().trim();
+        return text.isEmpty() ? null : text;
     }
 
     private AnalysisResult parseAnalysis(String content) {
         try {
             String jsonStr = extractJson(content);
             JsonNode obj = objectMapper.readTree(jsonStr);
-            AnalysisResult r = new AnalysisResult();
-            r.setSummary(obj.path("summary").asText(null));
-            r.setSuggestion(obj.path("suggestion").asText(null));
-            if (r.getSummary() == null || r.getSuggestion() == null) {
+            String summary = textOrNull(obj.path("summary"));
+            String suggestion = textOrNull(obj.path("suggestion"));
+            if (summary == null || suggestion == null) {
                 return null;
             }
+            AnalysisResult r = new AnalysisResult();
+            r.setSummary(summary);
+            r.setSuggestion(suggestion);
             return r;
         } catch (Exception e) {
             log.warn("解析豆包分析 JSON 失败");
@@ -202,9 +207,9 @@ public class DoubaoLlmServiceImpl implements LlmService {
     private KnowledgeReply parseKnowledge(String content) {
         try {
             JsonNode obj = objectMapper.readTree(extractJson(content));
-            String answer = obj.path("answer").asText(null);
+            String answer = textOrNull(obj.path("answer"));
             JsonNode cited = obj.path("citedArticleIds");
-            if (answer == null || answer.isBlank() || !cited.isArray()) {
+            if (answer == null || !cited.isArray()) {
                 return null;
             }
             List<Long> ids = new ArrayList<>();
@@ -214,29 +219,11 @@ public class DoubaoLlmServiceImpl implements LlmService {
                 }
                 ids.add(id.asLong());
             }
-            return new KnowledgeReply(answer.trim(), ids, false);
+            return new KnowledgeReply(answer, ids, false);
         } catch (Exception e) {
             log.warn("解析豆包知识问答 JSON 失败");
             return null;
         }
-    }
-
-    /**
-     * 去除模型输出的思考过程，只保留正式回复内容。
-     * 模型常以 "\n\n" 分隔思考与回复，取最后一段非空内容。
-     */
-    private String removeThinking(String content) {
-        if (content == null) {
-            return null;
-        }
-        String[] parts = content.split("\n\n+");
-        for (int i = parts.length - 1; i >= 0; i--) {
-            String trimmed = parts[i].trim();
-            if (!trimmed.isEmpty()) {
-                return trimmed;
-            }
-        }
-        return content;
     }
 
     private String extractJson(String content) {

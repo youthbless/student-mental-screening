@@ -34,17 +34,18 @@ public final class RateLimiter {
             return true;
         }
         LocalDateTime now = LocalDateTime.now();
+        AtomicBoolean allowed = new AtomicBoolean();
         windows.compute(userId, (id, w) -> {
             if (w == null || w.isExpired(now)) {
-                return new Window(now);
+                w = new Window(now);
+            } else {
+                w.increment();
             }
-            w.increment();
+            allowed.set(w.getCount() <= MAX_REQUESTS_PER_MINUTE);
             return w;
         });
-        Window current = windows.get(userId);
-        boolean allowed = current != null && current.getCount() <= MAX_REQUESTS_PER_MINUTE;
         cleanUpExpired();
-        return allowed;
+        return allowed.get();
     }
 
     /** 知识问答使用独立额度，避免与陪伴聊天互相占用。 */

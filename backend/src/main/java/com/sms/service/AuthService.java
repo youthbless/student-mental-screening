@@ -55,26 +55,30 @@ public class AuthService {
      */
     public LoginResponse register(RegisterRequest req) {
         AccountPassword.validate(req.getPassword());
+        // 与管理员建号口径一致：先去掉首尾空白再判重，避免出现肉眼相同的用户名或学号。
+        String username = req.getUsername().trim();
+        String realName = req.getRealName().trim();
+        String studentNo = req.getStudentNo().trim();
         // 用户名唯一性校验
         User existingUser = userMapper.selectOne(new LambdaQueryWrapper<User>()
-                .eq(User::getUsername, req.getUsername()));
+                .eq(User::getUsername, username));
         if (existingUser != null) {
             throw new BizException(ResultCode.USERNAME_EXISTS);
         }
 
         // 学号唯一性校验
         User existingStudentNo = userMapper.selectOne(new LambdaQueryWrapper<User>()
-                .eq(User::getStudentNo, req.getStudentNo()));
+                .eq(User::getStudentNo, studentNo));
         if (existingStudentNo != null) {
             throw new BizException(ResultCode.STUDENT_NO_EXISTS);
         }
 
         // 创建用户
         User user = new User();
-        user.setUsername(req.getUsername());
+        user.setUsername(username);
         user.setPassword(BCRYPT.encode(req.getPassword()));
-        user.setRealName(req.getRealName());
-        user.setStudentNo(req.getStudentNo());
+        user.setRealName(realName);
+        user.setStudentNo(studentNo);
         user.setRole(Role.STUDENT.name());
         user.setCreatedAt(LocalDateTime.now());
         try {

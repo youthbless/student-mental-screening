@@ -50,8 +50,13 @@ public class ScreeningIntakeService {
         if (!Boolean.TRUE.equals(req.getAdultConfirmed())) throw new BizException(400,"本版成人初筛仅适用于自我确认年满 18 周岁的学生；求助资源仍可查看");
         if (req.getShareSummary()==null || (req.getNarrative()!=null && req.getNarrative().length()>500)) throw new BizException(400,"补充信息格式不正确");
         ScreeningIntake row=new ScreeningIntake(); row.setBatchId(task.getBatchId()); row.setTaskId(taskId); row.setUserId(userId);
-        String text=req.getNarrative()==null?"":req.getNarrative().trim();
-        row.setNarrative(text.isEmpty()?null:keys.encryptForUser(text,userId));
+        // 请求未带自述字段时保留已存内容，避免只改其他选项就把自述清空；显式传空串仍表示清空。
+        if (req.getNarrative()==null) {
+            row.setNarrative(existing==null?null:existing.getNarrative());
+        } else {
+            String text=req.getNarrative().trim();
+            row.setNarrative(text.isEmpty()?null:keys.encryptForUser(text,userId));
+        }
         row.setDuration(choice(req.getDuration(),DURATIONS)); row.setImpact(choice(req.getImpact(),IMPACTS));
         row.setHelpSeeking(choice(req.getHelpSeeking(),HELP)); row.setAdultConfirmed(true); row.setShareSummary(req.getShareSummary());
         row.setRuleVersion(RiskEngine.VERSION); row.setCreatedAt(existing==null?LocalDateTime.now():existing.getCreatedAt());

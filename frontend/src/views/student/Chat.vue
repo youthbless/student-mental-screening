@@ -78,7 +78,8 @@
                   <p><span class="source-label">专业评估说明：</span>{{ s.assessmentGuide }}</p>
                   <p><span class="source-label">适用范围：</span>{{ s.applicability }}</p>
                   <p class="source-meta">
-                    <a :href="s.sourceUrl" target="_blank" rel="noopener noreferrer">{{ s.sourceName }}</a>
+                    <a v-if="safeSource(s.sourceUrl)" :href="safeSource(s.sourceUrl)" target="_blank" rel="noopener noreferrer">{{ s.sourceName }}</a>
+                    <span v-else>{{ s.sourceName }}</span>
                     · 审核：{{ s.reviewerName }}（{{ s.reviewedOn }}）
                   </p>
                 </div>
@@ -163,7 +164,8 @@ function scrollKnowledgeBottom() {
 async function onSend() {
   const content = input.value.trim()
   if (!content || sending.value || loadingHistory.value) return
-  messages.value.push(withUniqueId({ role: 'USER', content }))
+  const pending = withUniqueId({ role: 'USER', content })
+  messages.value.push(pending)
   input.value = ''
   sending.value = true
   scrollBottom()
@@ -172,9 +174,22 @@ async function onSend() {
     messages.value.push(withUniqueId({ role: 'ASSISTANT', content: reply }))
     scrollBottom()
   } catch (e) {
-    // 拦截器已提示
+    // 发送失败时服务端没有保存这条消息：撤回乐观气泡并把内容放回输入框，避免页面显示未送达的内容。
+    const index = messages.value.findIndex((message) => message._id === pending._id)
+    if (index !== -1) messages.value.splice(index, 1)
+    if (!input.value) input.value = content
   } finally {
     sending.value = false
+  }
+}
+
+// 来源网址由管理员录入，只允许 http/https，避免 javascript: 链接在学生端执行脚本。
+function safeSource(value) {
+  try {
+    const url = new URL(value)
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.href : null
+  } catch {
+    return null
   }
 }
 

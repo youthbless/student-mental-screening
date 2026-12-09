@@ -97,7 +97,7 @@ async function loadScript(path, options = {}) {
     '@/api': api,
     '@/utils/screening': screening,
     '@/utils/authSession': authSessionStub,
-    '@/store/user': { useUserStore: () => options.userStore ?? { role: 'STUDENT' } },
+    '@/store/user': { useUserStore: () => options.userStore ?? { role: 'STUDENT', hydrate() {} } },
     pinia: { defineStore },
     'element-plus': {
       ElMessage: { success() {}, warning() {}, error() {} },
@@ -895,6 +895,50 @@ test('加载和提交期间不能重复提交，也不存在自行创建轮次�
   pending.resolve({sources:[{scaleType:'PHQ9'}],batchComplete:false,safetyConcern:true}); await first
 })
 
+test('提交的成功响应丢失后，按服务器批次恢复为 1/2 并转到另一份量表', async()=>{
+  let batches=0
+  const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,submitScale:async()=>{throw new Error('网络异常，请稍后重试')},
+    getScreeningBatch:async()=>({records:++batches===1?[]:[{scaleType:'PHQ9'}]})}})
+  await h.mount(); h.bindings.answers.value=Array(9).fill(0); await h.bindings.onSubmit()
+  assert.deepEqual(h.bindings.completedTypes.value,['PHQ9']); assert.equal(h.bindings.type.value,'GAD7')
+  assert.equal(h.bindings.questions.value.length,7); assert.equal(h.bindings.intakeLocked.value,true)
+  assert.equal(h.bindings.loadError.value,false); assert.equal(h.bindings.submitting.value,false); assert.equal(h.navigations.length,0)
+  assert.equal(h.bindings.canAnswer.value,true)
+})
+
+test('第二份作答的成功响应丢失后，恢复为 2/2 并进入本人报告', async()=>{
+  let batches=0
+  const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,submitScale:async()=>{throw new Error('网络异常，请稍后重试')},
+    getScreeningBatch:async()=>({records:++batches===1?[]:[{scaleType:'PHQ9'},{scaleType:'GAD7'}]})}})
+  await h.mount(); h.bindings.answers.value=Array(9).fill(0); await h.bindings.onSubmit()
+  assert.equal(h.bindings.batchComplete.value,true); assert.deepEqual(h.navigations,['/student/report'])
+})
+
+test('服务端确未保存时保留答案和当前量表，学生可以再次提交', async()=>{
+  const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,submitScale:async()=>{throw new Error('网络异常，请稍后重试')}}})
+  await h.mount(); h.bindings.answers.value=[0,1,2,0,1,2,0,1,2]; await h.bindings.onSubmit()
+  assert.deepEqual(h.bindings.answers.value,[0,1,2,0,1,2,0,1,2]); assert.equal(h.bindings.type.value,'PHQ9')
+  assert.deepEqual(h.bindings.completedTypes.value,[]); assert.equal(h.bindings.intakeLocked.value,false)
+  assert.equal(h.bindings.canAnswer.value,true); assert.equal(h.bindings.loadError.value,false); assert.equal(h.navigations.length,0)
+})
+
+test('恢复进度时批次暂时读不到，保留页面现状且不标记加载失败', async()=>{
+  let batches=0
+  const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,submitScale:async()=>{throw new Error('网络异常，请稍后重试')},
+    getScreeningBatch:async()=>{if(++batches===1)return {records:[]};throw new Error('网络异常，请稍后重试')}}})
+  await h.mount(); h.bindings.answers.value=Array(9).fill(0); await h.bindings.onSubmit()
+  assert.deepEqual(h.bindings.answers.value,Array(9).fill(0)); assert.equal(h.bindings.loadError.value,false)
+  assert.equal(h.bindings.canAnswer.value,true); assert.equal(h.navigations.length,0)
+})
+
+test('提交失败后任务已无法读取时，停止作答并标记加载失败', async()=>{
+  let tasks=0
+  const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,submitScale:async()=>{throw new Error('网络异常，请稍后重试')},
+    getStudentTask:async()=>{if(++tasks===1)return {...assignedTask};throw new Error('404')}}})
+  await h.mount(); h.bindings.answers.value=Array(9).fill(0); await h.bindings.onSubmit()
+  assert.equal(h.bindings.loadError.value,true); assert.equal(h.bindings.canAnswer.value,false); assert.equal(h.navigations.length,0)
+})
+
 test('已截止和无权访问的任务不能加载题目或提交',async()=>{
   let questions=0,submissions=0
   for (const fail of [false,true]) {
@@ -1036,6 +1080,41 @@ test('知识问答请求失败时给出兜底提示，不伪造来源', async ()
   assert.equal(reply.sources.length, 0)
   assert.equal(reply.insufficient, false)
   assert.equal(harness.bindings.knowledgeSending.value, false)
+})
+
+test('聊天发送失败时撤回用户气泡并把内容放回输入框', async () => {
+  const harness = await loadScript('views/student/Chat.vue', { api: {
+    getChatHistory: async () => [],
+    sendChat: async () => { throw new Error('1005') }
+  } })
+  await harness.mount()
+  harness.bindings.input.value = '我最近很难受'
+  await harness.bindings.onSend()
+  assert.equal(harness.bindings.messages.value.length, 0)
+  assert.equal(harness.bindings.input.value, '我最近很难受')
+  assert.equal(harness.bindings.sending.value, false)
+})
+
+test('学生端来源链接只允许 http 与 https', async () => {
+  const harness = await loadScript('views/student/Chat.vue', { api: { getChatHistory: async () => [] } })
+  await harness.mount()
+  const { safeSource } = harness.bindings
+  assert.equal(safeSource('https://example.org/ref'), 'https://example.org/ref')
+  assert.equal(safeSource('http://example.org/ref'), 'http://example.org/ref')
+  assert.equal(safeSource('javascript:alert(1)'), null)
+  assert.equal(safeSource('data:text/html,<script>'), null)
+  assert.equal(safeSource('不是网址'), null)
+})
+
+test('路由守卫验证身份后回写用户 store，新标签页菜单不为空', async () => {
+  const hydrated = []
+  const harness = await loadScript('router/index.js', {
+    api: { getMe: async () => ({ id: 7, username: 'admin', role: 'ADMIN' }) },
+    userStore: { role: '', hydrate: (user) => hydrated.push(user) }
+  })
+  const result = await harness.bindings.default.guard({ path: '/admin/users', meta: { roles: ['ADMIN'] } })
+  assert.equal(result, true)
+  assert.deepEqual(hydrated, [{ id: 7, username: 'admin', role: 'ADMIN' }])
 })
 
 test('知情同意撤回成功后更新状态，失败则保留已同意状态', async () => {

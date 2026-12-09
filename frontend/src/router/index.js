@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { getMe, getConsent } from '@/api'
 import { getCachedUser, setCachedUser, clearAuthCache, setLoginRedirect } from '@/utils/authSession'
+import { useUserStore } from '@/store/user'
 
 const routes = [
   { path: '/login', name: 'login', component: () => import('@/views/Login.vue') },
@@ -69,7 +70,10 @@ router.beforeEach(async (to) => {
   // 验证登录状态
   try {
     if (getCachedUser() === null) {
-      setCachedUser(await getMe())
+      const me = await getMe()
+      setCachedUser(me)
+      // 新标签页或刷新后 store 为空：回写守卫验证到的身份，避免菜单与用户名空白。
+      useUserStore().hydrate(me)
     }
     const user = getCachedUser()
 

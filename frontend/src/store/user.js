@@ -45,6 +45,12 @@ export const useUserStore = defineStore('user', {
     isLoggedIn: (s) => !!s.user
   },
   actions: {
+    /** 导航守卫验证通过后回写身份：会话有效但本地 store 为空时（新标签页、刷新）补齐菜单与用户名。 */
+    hydrate(user) {
+      if (!user) return
+      this.user = { id: user.id, username: user.username, role: user.role }
+      safeWriteUser(this.user)
+    },
     clearSession() {
       this.user = null
       sessionStorage.removeItem('sms_user')
