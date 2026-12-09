@@ -667,5 +667,7 @@
 - 后端测试：`mvn -o test` 249 项通过；重新打包 `backend/target/backend-1.0.0.jar`，前端 `npm run build` 更新 `frontend/dist`。
 - 端到端：`verify-end-to-end.py --serve` 45 项通过；`verify-screening-recovery.py` 的 UI-R01 至 UI-R04 全部通过；`verify-knowledge-query.py` 42 项通过，含危机提问固定提示与限流。结果在 `backend/target/end-to-end-verification/20261209-165235/` 与 `backend/target/knowledge-query-verification/20261209-165245/`。
 - 提交：本轮修复、新增测试与交接记录已提交到 master。`docs/agent.md` 与 `frontend/test/workflows.test.js` 同时带上了此前未提交的 12-07 交接记录和 UI-R02 测试。工作区仍留有未提交的 README、四个 verify 脚本、`docs/system-test.md`、`frontend/src/views/student/Scale.vue`、`scripts/localhost-demo.md`，以及已暂存的 csv-visualizer 删除。
-- 未完成事项：两轮隔离数据目录 `20261209-165235/mysql-data` 与 `20261209-165245/mysql-data` 未清理；`DOUBAO_API_KEY` 是否为历史泄露值仍待核对；临时 Maven 目录可删除。
-- 下一步：按需清理隔离数据目录，并决定剩余未提交改动的提交范围。
+- 清理：两轮隔离数据目录 `20261209-165235/mysql-data`（177 MB）与 `20261209-165245/mysql-data`（178 MB）、今日运行目录里的 `STOP` 控制文件、临时 Maven 目录和 `javac` 校验目录均已删除；运行结果（`result.json`、`screening-recovery.json`、各日志）保留。
+- 更正：本机已有 Maven，位于 `D:\softtools\apache-maven-3.8.2\bin\mvn.cmd`（未加入 PATH，此前只检索 PATH、Program Files 和 JetBrains 目录，误判为没有 Maven）。用它在离线模式下跑 `CrisisKeywordsTest` 与 `DoubaoReplyGuardTest` 5 项通过；此前临时下载的 3.9.9 已删除，后续直接用本机 Maven。
+- 未完成事项：`DOUBAO_API_KEY` 是否为历史泄露值仍待核对；工作区剩余未提交改动的范围待确认。
+- 下一步：决定剩余未提交改动的提交范围。
