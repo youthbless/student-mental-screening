@@ -14,11 +14,9 @@
 
 ## 当前验证
 
-- 2026-11-23，后端 244 项测试、前端 89 项测试通过。后端打包和前端构建通过。
-- 2026-11-13，本机浏览器走通三角色流程，包括发任务、双量表、教师复核和知识问答。11 月 20 日补拍了演示截图。
-- 正式环境尚未指定。使用真实学生数据前，先完成[部署核对](docs/deployment-readiness.md)和[专业审核](docs/professional-review-package.md)。
+2026-11-23，后端 244 项、前端 89 项测试通过，后端打包和前端构建成功。历次彩排、截图和复现步骤见[验收记录](docs/overall-acceptance.md)。
 
-[整体验收记录与复现方法](docs/overall-acceptance.md)
+正式环境待定。使用真实学生数据前，先完成[部署核对](docs/deployment-readiness.md)和[专业审核](docs/professional-review-package.md)。
 
 ## 快速启动
 

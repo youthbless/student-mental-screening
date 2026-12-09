@@ -149,8 +149,25 @@ async function onSubmit() {
   } catch {
     // 截止或授权变化时停止作答；网络失败时保留答案，恢复前重新核对任务。
     if (gen===generation) {
-      try { const detail=await getStudentTask(taskId); if (gen===generation) task.value=detail }
-      catch { if (gen===generation) loadError.value=true }
+      let detail
+      try { detail=await getStudentTask(taskId) }
+      catch { if (gen===generation) loadError.value=true; return }
+      if (gen!==generation) return
+      task.value=detail
+      try {
+        // 成功响应可能在途中丢失，以服务器批次为准恢复已保存的进度。
+        const batch=await getScreeningBatch(detail.batchId); if (gen!==generation) return
+        const saved=batch.records.map(r=>r.scaleType)
+        if (!saved.includes(type.value) || completedTypes.value.includes(type.value)) return
+        completedTypes.value=saved; intakeLocked.value=true; answers.value=[]
+        if (batchComplete.value) {
+          ElMessage.success('本次作答已保存，请查看报告')
+          router.push('/student/report')
+        } else {
+          ElMessage.success('本次作答已保存，请继续完成本任务另一份量表')
+          type.value=type.value==='PHQ9'?'GAD7':'PHQ9'; await loadQuestions()
+        }
+      } catch { /* 批次暂时读不到时保留页面现状，学生可以稍后再次提交，由服务端拦截重复作答。 */ }
     }
   } finally { submitting.value=false }
 }

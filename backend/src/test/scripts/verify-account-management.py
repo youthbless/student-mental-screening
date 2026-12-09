@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 import json
 import os
+import re
 import socket
 import subprocess
 import time
@@ -53,6 +54,19 @@ def db(sql, required=True):
     return mysql(sql, required)
 
 
+# 登录与注册的令牌只经 HttpOnly Cookie sms_token 下发，不再进入 JSON。
+# 脚本读取最近一次下发的 Cookie 值，再以 Bearer 头携带；拦截器仍兼容 API 客户端。
+last_token = None
+
+
+def remember_session(response):
+    global last_token
+    for header in response.headers.get_all("Set-Cookie") or []:
+        match = re.match(r"sms_token=([^;]*)", header)
+        if match and match.group(1):
+            last_token = match.group(1)
+
+
 def api(method, path, body=None, token=None):
     headers = {"Content-Type": "application/json"}
     if token:
@@ -61,16 +75,22 @@ def api(method, path, body=None, token=None):
                                      headers=headers, method=method)
     try:
         with urllib.request.urlopen(request, timeout=12) as response:
+            remember_session(response)
             return json.load(response)
     except urllib.error.HTTPError as error:
+        remember_session(error)
         return json.load(error)
 
 
 def login(username, password):
+    global last_token
+    last_token = None
     result = api("POST", "/auth/login", {"username": username, "password": password})
     if result["code"] != 200:
         raise AssertionError("测试账号登录失败: " + username)
-    return result["data"]["token"]
+    if not last_token:
+        raise AssertionError("登录响应未下发 sms_token Cookie: " + username)
+    return last_token
 
 
 def account(username, role, number=None):
@@ -163,6 +183,8 @@ def main():
                                 "--jwt.secret=isolated-account-verification-jwt-key-2026",
                                 "--sms.encryption.key=isolated-account-data-encryption-key-2026",
                                 "--sms.cookie.secure=false", "--llm.provider=mock",
+                               # 系统默认关闭自助注册；本脚本要验证注册只生成学生角色，隔离环境显式开启。
+                               "--sms.registration.enabled=true",
                                 "--llm.doubao.api-key=unused-test-key", "--llm.doubao.endpoint=http://127.0.0.1:1/unused"],
                                cwd=RUN, stdout=stdout, stderr=stderr, creationflags=CHILD_FLAGS)
         wait_for(lambda: api("GET", "/auth/me")["code"] == 401, app, "测试后端")

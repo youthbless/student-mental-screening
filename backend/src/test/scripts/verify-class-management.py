@@ -263,6 +263,8 @@ def main():
                                 "--spring.datasource.username=root", f"--spring.datasource.password={h.db_password}",
                                 "--jwt.secret=isolated-class-verification-jwt-key-2026", "--sms.encryption.key=isolated-class-data-encryption-key-2026",
                                 "--sms.cookie.secure=false", "--llm.provider=mock", "--llm.doubao.api-key=unused-test-key",
+                                # A05 日志验收会走真实注册流程；系统默认关闭自助注册，隔离环境显式开启。
+                                "--sms.registration.enabled=true",
                                 "--llm.doubao.endpoint=http://127.0.0.1:1/unused"], cwd=h.RUN, stdout=handles[0], stderr=handles[1], creationflags=h.CHILD_FLAGS)
         h.wait_for(lambda: h.api("GET", "/auth/me")["code"] == 401, app, "测试后端")
         verify_api()

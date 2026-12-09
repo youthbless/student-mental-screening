@@ -20,7 +20,8 @@ def setup():
     old='\n'.join(line for line in old.splitlines() if not any(line.strip().startswith(k+' ') for k in added))
     # batch_id 已存在于量表，只删除新风险记录字段。
     risk_start=old.index('CREATE TABLE IF NOT EXISTS risk_record');risk_end=old.index('-- 可配置项',risk_start)
-    risk=old[risk_start:risk_end].replace('    batch_id VARCHAR(36),\n','').replace('    task_id BIGINT,\n','')
+    # 旧库还没有引用 task_id 的四列索引，还原为 20261029 之前的单列 idx_risk_user。
+    risk=old[risk_start:risk_end].replace('    batch_id VARCHAR(36),\n','').replace('    task_id BIGINT,\n','').replace('    KEY idx_risk_user_task_batch_status (user_id, task_id, batch_id, status)\n','    KEY idx_risk_user (user_id)\n')
     old=old[:risk_start]+risk+old[risk_end:];h.db(old)
     hashed=h.bcrypt.hashpw(v.ADMIN_PASSWORD.encode(),h.bcrypt.gensalt()).decode()
     for uid,name,role in [(1,'admin','ADMIN'),(2,'teacher-a','COUNSELOR'),(3,'teacher-b','COUNSELOR'),(10,'student-a','STUDENT'),(11,'student-b','STUDENT'),(12,'student-foreign','STUDENT')]:

@@ -121,7 +121,7 @@ def verify():
     registered=request('POST','/auth/register',{'username':'audit-new','password':'TestOnlyPass123!','realName':'虚构新学生','studentNo':'audit-new'})
     uid=registered['user']['id'];latest=sql('SELECT user_id,action,detail FROM audit_log ORDER BY id DESC LIMIT 1;').stdout.strip()
     h.check(latest==f'{uid}\t学生注册\tNULL','registration records created identity without request arguments or token')
-    request('POST','/auth/logout',token=registered['token'])
+    request('POST','/auth/logout',token=h.last_token)
     h.check(sql('SELECT user_id,action,detail FROM audit_log ORDER BY id DESC LIMIT 1;').stdout.strip()==f'{uid}\t用户登出\tNULL','logout records authenticated identity with null detail')
     n=count();request('POST','/auth/login',{'username':'admin-b','password':'WrongTestPassword!'},code=1003)
     h.check(count()==n,'failed authentication does not create a misleading successful event')
