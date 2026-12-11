@@ -1,7 +1,7 @@
 package com.sms.controller;
 
 import com.sms.common.GlobalExceptionHandler;
-import com.sms.service.StudentKnowledgeService;
+import com.sms.service.student.StudentKnowledgeService;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;

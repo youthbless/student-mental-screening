@@ -3,7 +3,7 @@ package com.sms.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sms.common.GlobalExceptionHandler;
 import com.sms.dto.AdminAuditLogQuery;
-import com.sms.service.AdminAuditLogService;
+import com.sms.service.admin.AdminAuditLogService;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 

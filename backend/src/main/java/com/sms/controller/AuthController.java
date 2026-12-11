@@ -8,7 +8,7 @@ import com.sms.dto.RegisterRequest;
 import com.sms.common.BizException;
 import com.sms.security.RateLimiter;
 import com.sms.security.UserContext;
-import com.sms.service.AuthService;
+import com.sms.service.shared.AuthService;
 import com.sms.vo.LoginResponse;
 import com.sms.vo.UserVO;
 import org.springframework.beans.factory.annotation.Value;

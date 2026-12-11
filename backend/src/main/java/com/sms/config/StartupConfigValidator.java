@@ -108,6 +108,10 @@ public class StartupConfigValidator implements CommandLineRunner {
         if (v2.equals(jwtSecret)) {
             throw new IllegalStateException("ENCRYPTION_KEY_V2 不能与 jwt.secret 相同，启动终止。");
         }
+        String v1 = env.getProperty("sms.encryption.key");
+        if (v2.equals(v1)) {
+            throw new IllegalStateException("ENCRYPTION_KEY_V2 不能与 ENCRYPTION_KEY（v1）相同，否则没有实际更换密钥。启动终止。");
+        }
     }
 
     private void validateApiKey() {

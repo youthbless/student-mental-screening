@@ -7,7 +7,7 @@ import com.sms.dto.AdminUserCreateRequest;
 import com.sms.dto.AdminUserRoleRequest;
 import com.sms.dto.AdminUserStatusRequest;
 import com.sms.security.RequireRole;
-import com.sms.service.AdminUserService;
+import com.sms.service.admin.AdminUserService;
 import com.sms.vo.UserVO;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;

@@ -33,6 +33,14 @@ class StartupConfigValidatorTest {
     }
 
     @Test
+    void v2CannotReuseTheV1Key() {
+        String same = assertThrows(IllegalStateException.class, () -> new StartupConfigValidator(valid()
+                .withProperty("sms.encryption.active-version", "v2")
+                .withProperty("sms.encryption.keys.v2", "e".repeat(32))).run()).getMessage();
+        assertFalse(same.contains("e".repeat(32)));
+    }
+
+    @Test
     void rejectsIdenticalKeys() {
         assertThrows(IllegalStateException.class,
                 () -> new StartupConfigValidator(valid().withProperty("sms.encryption.key", "j".repeat(32))).run());

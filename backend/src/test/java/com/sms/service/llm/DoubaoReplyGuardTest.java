@@ -47,6 +47,17 @@ class DoubaoReplyGuardTest {
     }
 
     @Test
+    void blankEmpathyReplyUsesFallback() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        RestTemplate rest = mock(RestTemplate.class);
+        for (String text : List.of("   ", "{ }", "\u3000")) {
+            when(rest.postForEntity(anyString(), any(), eq(String.class)))
+                    .thenReturn(ResponseEntity.ok(content(mapper, text)));
+            assertEquals(FallbackTemplates.empathyFallback(), service(rest, mapper).empathyReply(1L, "你好", List.of()));
+        }
+    }
+
+    @Test
     void empathyReplyKeepsEveryParagraphAndOnlyUnwrapsOuterBraces() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
         RestTemplate rest = mock(RestTemplate.class);

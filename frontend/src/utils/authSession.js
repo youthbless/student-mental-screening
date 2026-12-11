@@ -12,6 +12,15 @@
 
 let cachedUser = null
 let loginRedirect = () => {}
+const sessionChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('sms-session') : null
+
+if (sessionChannel) sessionChannel.onmessage = ({ data: userId }) => {
+  if (cachedUser && userId !== cachedUser.id) handleUnauthorized()
+}
+
+export function notifySessionChange(userId = null) {
+  sessionChannel?.postMessage(userId)
+}
 
 /** 读取导航守卫缓存的当前用户；未验证过返回 null。 */
 export function getCachedUser() {
@@ -35,7 +44,7 @@ export function setLoginRedirect(fn) {
 
 /**
  * 401 统一处理：清除本地会话与守卫缓存，并跳转登录页。
- * Cookie 由服务端清除；本函数只负责前端侧状态与导航。
+ * 清理本标签页的前端状态并导航。
  */
 export function handleUnauthorized() {
   sessionStorage.removeItem('sms_user')

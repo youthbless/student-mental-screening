@@ -1,4 +1,4 @@
-"""在 verify-end-to-end.py --serve 的隔离预览中检查 UI-R01 至 UI-R04。"""
+"""在 verify-end-to-end.py --serve 的隔离预览中验收筛查和会话恢复。"""
 
 import argparse
 import json
@@ -82,10 +82,57 @@ def verify(page, password):
     for question in questions.all():
         question.locator("label.option").first.click()
     submit.click()
-    page.wait_for_url("**/student/report")
+    page.wait_for_url(f"{BASE}/student/report?batchId={batch}")
     saved = [row["scaleType"] for row in page.request.get(batch_url).json()["data"]["records"]]
     results.append(dict(case="UI-R04", passed=sorted(saved) == ["GAD7", "PHQ9"],
-                        path="/student/report", saved=saved))
+                        path=page.url, saved=saved))
+
+    page.get_by_text("筛查任务", exact=True).click()
+    page.get_by_role("button", name="开始作答").first.click()
+    page.get_by_text("我确认已年满", exact=False).click()
+    sharing_choice = page.get_by_text("允许当前负责教师查看本任务", exact=False)
+    sharing_choice.click()
+    page.get_by_role("button", name="保存并进入量表").click()
+    expect(questions).to_have_count(9)
+    safety_task_id = page.url.split("/")[-2]
+    safety_task = page.request.get(f"{BASE}/api/student/tasks/{safety_task_id}").json()["data"]
+    safety_batch = safety_task["batchId"]
+    sharing_choice.click()
+    expect(page.get_by_text("共享设置待保存")).to_be_visible()
+    expect(page.get_by_text("本任务已授权共享", exact=False)).to_be_visible()
+    sharing_choice.click()
+    for index, question in enumerate(questions.all()):
+        question.locator("label.option").nth(1 if index == 8 else 0).click()
+    accepted.clear()
+    page.route("**/api/scale/submit", lose_reply, times=1)
+    submit.click()
+    page.wait_for_url(f"{BASE}/student/report?batchId={safety_batch}")
+    safety_message = "存在安全关注线索"
+    expect(page.get_by_text(safety_message, exact=False)).to_be_visible()
+    results.append(dict(case="UI-R05", passed=accepted == [200], path=page.url))
+
+    page.get_by_text("筛查任务", exact=True).click()
+    page.locator(".el-pager").get_by_text("2", exact=True).click()
+    old_task = page.get_by_role("row").filter(has_text=second_page_title)
+    old_task.get_by_role("button", name="查看我的报告").click()
+    page.wait_for_url(f"{BASE}/student/report?batchId={batch}")
+    expect(page.get_by_role("heading", name="本报告使用的量表")).to_be_visible()
+    expect(page.get_by_text(safety_message, exact=False)).to_have_count(0)
+    results.append(dict(case="UI-R06", passed=True, path=page.url))
+
+    other_tab = page.context.new_page()
+    other_tab.goto(BASE + "/login")
+    other_tab.get_by_placeholder("用户名").fill("student-c")
+    other_tab.get_by_placeholder("密码", exact=True).fill(password)
+    other_tab.get_by_role("button", name="登录").click()
+    other_tab.wait_for_url("**/student/consent")
+    page.wait_for_url("**/login")
+    other_tab.get_by_text("已审核知识", exact=True).click()
+    expect(other_tab.get_by_role("heading", name="已审核知识")).to_be_visible()
+    expect(other_tab.get_by_text("虚构考试压力修订", exact=True)).to_be_visible()
+    other_tab.get_by_text("心理陪伴", exact=True).click()
+    other_tab.wait_for_url("**/student/consent")
+    results.append(dict(case="UI-R07", passed=True, old_tab=page.url, new_tab=other_tab.url))
     return results
 
 
@@ -96,7 +143,8 @@ def main():
     fixture = json.loads((args.run_dir / "ui-fixture.json").read_text(encoding="utf-8"))
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="chrome")
-        results = verify(browser.new_page(viewport={"width": 1280, "height": 800}), fixture["password"])
+        context = browser.new_context(viewport={"width": 1280, "height": 800})
+        results = verify(context.new_page(), fixture["password"])
         browser.close()
     result = json.dumps(results, ensure_ascii=False, indent=2)
     (args.run_dir / "screening-recovery.json").write_text(result + "\n", encoding="utf-8")

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { login as loginApi, register as registerApi, logout as logoutApi } from '@/api'
-import { clearAuthCache } from '@/utils/authSession'
+import { clearAuthCache, notifySessionChange } from '@/utils/authSession'
 
 /**
  * 从 sessionStorage 安全读取用户信息
@@ -48,8 +48,8 @@ export const useUserStore = defineStore('user', {
     /** 导航守卫验证通过后回写身份：会话有效但本地 store 为空时（新标签页、刷新）补齐菜单与用户名。 */
     hydrate(user) {
       if (!user) return
-      this.user = { id: user.id, username: user.username, role: user.role }
-      safeWriteUser(this.user)
+      safeWriteUser(user)
+      this.user = safeReadUser()
     },
     clearSession() {
       this.user = null
@@ -61,6 +61,7 @@ export const useUserStore = defineStore('user', {
       clearAuthCache()
       this.user = data.user
       safeWriteUser(data.user)
+      notifySessionChange(data.user.id)
       return data
     },
     async register(payload) {
@@ -68,12 +69,14 @@ export const useUserStore = defineStore('user', {
       clearAuthCache()
       this.user = data.user
       safeWriteUser(data.user)
+      notifySessionChange(data.user.id)
       return data
     },
     async logout() {
       // Cookie 只有服务端可以清除；失败时保留登录状态，避免显示已经退出的假象。
       await logoutApi()
       this.clearSession()
+      notifySessionChange()
     }
   }
 })

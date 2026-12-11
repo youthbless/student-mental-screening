@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sms.common.Result;
 import com.sms.dto.AdminAuditLogQuery;
 import com.sms.security.RequireRole;
-import com.sms.service.AdminAuditLogService;
+import com.sms.service.admin.AdminAuditLogService;
 import com.sms.vo.AdminAuditLogVO;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;

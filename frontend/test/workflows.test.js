@@ -6,26 +6,30 @@ import { webcrypto } from 'node:crypto'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import * as vue from 'vue'
 import * as screening from '../src/utils/screening.js'
+import * as sourceUrl from '../src/utils/sourceUrl.js'
 import { createPinia, defineStore } from 'pinia'
 
 test('HTTP 错误状态展示后端消息，401 触发会话清理，网络故障仍提示网络异常', async () => {
   const messages = []
   let unauthorized = 0
+  let cachedUser = { id: 7 }
+  let onRequest
   let onError
-  const client = { interceptors: { request: { use() {} }, response: { use(_ok, error) { onError = error } } } }
+  const client = { interceptors: { request: { use(handler) { onRequest = handler } }, response: { use(_ok, error) { onError = error } } } }
   const context = vm.createContext({ sessionStorage: storage() })
   const source = await readFile(new URL('../src/utils/request.js', import.meta.url), 'utf8')
   const module = new vm.SourceTextModule(source, { context })
   await module.link((name) => {
     const exports = name === 'axios' ? { default: { create: () => client } }
       : name === 'element-plus' ? { ElMessage: { error: (message) => messages.push(message) } }
-        : name === '@/utils/authSession' ? { handleUnauthorized: () => { unauthorized++ } }
+        : name === '@/utils/authSession' ? { getCachedUser: () => cachedUser, handleUnauthorized: () => { unauthorized++ } }
           : {}
     return new vm.SyntheticModule(Object.keys(exports), function () {
       for (const [key, value] of Object.entries(exports)) this.setExport(key, value)
     }, { context })
   })
   await module.evaluate()
+  assert.equal((await onRequest({ url: '/chat/send', headers: {} })).headers['X-SMS-User-Id'], '7')
   await assert.rejects(onError({ response: { status: 503 } }))
   await assert.rejects(onError({}))
   assert.deepEqual(messages, ['服务暂不可用，请稍后重试', '网络异常，请稍后重试'])
@@ -40,6 +44,16 @@ test('HTTP 错误状态展示后端消息，401 触发会话清理，网络故�
   assert.equal(messages[4], conflict.message)
   const network = { message: 'Network Error' }
   await assert.rejects(onError(network), error => error === network && error.message === '网络异常，请稍后重试')
+  assert.equal(messages[5], network.message)
+
+  cachedUser = null
+  await assert.rejects(onRequest({ url: '/chat/send', headers: {} }), /登录状态已变更/)
+  assert.equal(unauthorized, 2, '失效页面的业务请求应再次清理会话并跳转登录')
+  for (const url of ['/auth/login', '/auth/register', '/auth/registration', '/auth/me']) {
+    const config = await onRequest({ url, headers: {} })
+    assert.equal(config.headers['X-SMS-User-Id'], undefined)
+  }
+  assert.equal(unauthorized, 2, '公开接口和身份引导请求不应被会话门拦截')
 })
 
 function storage(initial = {}) {
@@ -85,6 +99,7 @@ async function loadScript(path, options = {}) {
     getCachedUser: () => cachedUser,
     setCachedUser: (user) => { cachedUser = user },
     clearAuthCache: options.clearAuthCache ?? (() => { cachedUser = null }),
+    notifySessionChange: options.notifySessionChange ?? (() => {}),
     setLoginRedirect() {},
     handleUnauthorized: () => { cachedUser = null }
   }
@@ -96,6 +111,7 @@ async function loadScript(path, options = {}) {
     echarts: { init: () => ({ setOption() {}, dispose() {}, resize() {} }) },
     '@/api': api,
     '@/utils/screening': screening,
+    '@/utils/sourceUrl': sourceUrl,
     '@/utils/authSession': authSessionStub,
     '@/store/user': { useUserStore: () => options.userStore ?? { role: 'STUDENT', hydrate() {} } },
     pinia: { defineStore },
@@ -105,6 +121,7 @@ async function loadScript(path, options = {}) {
     }
   }
   const context = vm.createContext({ console, sessionStorage, crypto: webcrypto, Date, TextEncoder, URL,
+    BroadcastChannel: options.BroadcastChannel,
     window: { addEventListener() {}, removeEventListener() {} } })
   const module = new vm.SourceTextModule(source, { context, identifier: file.href })
   const cache = new Map()
@@ -842,17 +859,40 @@ test('服务端退出失败时保留身份，不能宣称已经退出', async ()
   assert.notEqual(sessionStorage.getItem('sms_user'), null)
 })
 
-test('未同意的学生可直接访问求助资源，筛查入口仍引导签署同意', async () => {
+test('其他标签切换账号时，清除当前页面身份并跳转登录', async () => {
+  let channel, redirects = 0
+  const h = await loadScript('utils/authSession.js', {
+    storage: storage({ sms_user: '{}'}),
+    BroadcastChannel: class { constructor() { channel = this } }
+  })
+  h.bindings.setCachedUser({ id: 7 })
+  h.bindings.setLoginRedirect(() => { redirects++ })
+  channel.onmessage({ data: 7 })
+  assert.equal(redirects, 0)
+  channel.onmessage({ data: 8 })
+  assert.equal(redirects, 1)
+  assert.equal(h.bindings.getCachedUser(), null)
+  assert.equal(h.storage.getItem('sms_user'), null)
+})
+
+test('未同意的学生可浏览知识和求助资源，筛查与问答仍需同意', async () => {
   let queries = 0
-  const api = { getConsent: async () => { queries++; return { agreed: false } } }
-  const crisis = await loadScript('layout/StudentLayout.vue', { route: { path: '/student/crisis' }, api })
-  await crisis.mount()
-  assert.deepEqual(crisis.navigations, [])
+  const api = {
+    getMe: async () => ({ id: 7, role: 'STUDENT' }),
+    getConsent: async () => { queries++; return { agreed: false } }
+  }
+  const { bindings } = await loadScript('router/index.js', { api })
+  const router = bindings.default
+  const routes = router.routes.find(route => route.path === '/student').children
+  for (const path of ['crisis', 'knowledge']) {
+    const route = routes.find(route => route.path === path)
+    assert.equal(await router.guard({ path: `/student/${path}`, meta: route.meta }), true)
+  }
   assert.equal(queries, 0)
-  const scale = await loadScript('layout/StudentLayout.vue', { route: { path: '/student/tasks/42/scale', params: { taskId: '42' } }, api })
-  await scale.mount()
-  assert.deepEqual(scale.navigations, ['/student/consent'])
-  assert.equal(queries, 1)
+  for (const path of ['/student/tasks/42/scale', '/student/chat']) {
+    assert.equal(await router.guard({ path, meta: {} }), '/student/consent')
+  }
+  assert.equal(queries, 2)
 })
 
 function questions(type) {
@@ -873,17 +913,18 @@ test('两份量表使用教师分配的固定批次，首份完成后引导另�
   assert.equal(h.bindings.type.value,'GAD7'); assert.equal(h.navigations.length,0)
   h.bindings.answers.value=Array(7).fill(0); await h.bindings.onSubmit()
   assert.equal(requests[0].batchId,fixedBatch); assert.equal(requests[1].batchId,fixedBatch)
-  assert.equal(h.bindings.startNewBatch,undefined); assert.deepEqual(h.navigations,['/student/report'])
+  assert.equal(h.bindings.startNewBatch,undefined); assert.deepEqual(h.navigations,[`/student/report?batchId=${fixedBatch}`])
 })
 
 test('危机结果立即展示报告，重新进入任务从服务器恢复同轮另一份量表', async()=>{
   const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,
     submitScale:async()=>({sources:[{scaleType:'PHQ9'}],batchComplete:false,safetyConcern:true})}})
   await h.mount(); h.bindings.answers.value=[0,0,0,0,0,0,0,0,2]; await h.bindings.onSubmit()
-  assert.deepEqual(h.navigations,['/student/report'])
+  assert.deepEqual(h.navigations,[`/student/report?batchId=${fixedBatch}`])
   const resumed=await loadScript('views/student/Scale.vue',{api:{...taskApi,
-    getScreeningBatch:async(batch)=>{assert.equal(batch,fixedBatch);return {records:[{scaleType:'PHQ9'}]}}}})
+    getScreeningBatch:async(batch)=>{assert.equal(batch,fixedBatch);return {records:[{scaleType:'PHQ9'}], safetyConcern: true}}}})
   await resumed.mount(); assert.equal(resumed.bindings.batchId.value,fixedBatch); assert.equal(resumed.bindings.type.value,'GAD7')
+  assert.equal(resumed.bindings.safetyConcern.value, true)
 })
 
 test('加载和提交期间不能重复提交，也不存在自行创建轮次的操作', async()=>{
@@ -906,12 +947,28 @@ test('提交的成功响应丢失后，按服务器批次恢复为 1/2 并转到
   assert.equal(h.bindings.canAnswer.value,true)
 })
 
+test('首份 PHQ-9 的成功响应丢失后仍先打开本批次安全报告', async () => {
+  let reads = 0
+  const h = await loadScript('views/student/Scale.vue', { api: {
+    ...taskApi,
+    submitScale: async () => { throw new Error('连接中断') },
+    getScreeningBatch: async () => ++reads === 1 ? { records: [] } : {
+      records: [{ scaleType: 'PHQ9' }], safetyConcern: true, assessmentId: 73
+    }
+  } })
+  await h.mount()
+  h.bindings.answers.value = [0, 0, 0, 0, 0, 0, 0, 0, 1]
+  await h.bindings.onSubmit()
+  assert.deepEqual(h.navigations, [`/student/report?batchId=${fixedBatch}`])
+  assert.equal(h.bindings.type.value, 'PHQ9')
+})
+
 test('第二份作答的成功响应丢失后，恢复为 2/2 并进入本人报告', async()=>{
   let batches=0
   const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,submitScale:async()=>{throw new Error('网络异常，请稍后重试')},
     getScreeningBatch:async()=>({records:++batches===1?[]:[{scaleType:'PHQ9'},{scaleType:'GAD7'}]})}})
   await h.mount(); h.bindings.answers.value=Array(9).fill(0); await h.bindings.onSubmit()
-  assert.equal(h.bindings.batchComplete.value,true); assert.deepEqual(h.navigations,['/student/report'])
+  assert.equal(h.bindings.batchComplete.value,true); assert.deepEqual(h.navigations,[`/student/report?batchId=${fixedBatch}`])
 })
 
 test('服务端确未保存时保留答案和当前量表，学生可以再次提交', async()=>{
@@ -998,10 +1055,10 @@ test('聊天加载更早记录使用ID游标并正确前置，新发送消息仍
   assert.equal(messages[41].content, '新的回复')
 })
 
-test('知识问答展示回答与已审核来源，且不写入陪伴聊天记录', async () => {
+test('知识问答展示回答与已审核来源', async () => {
   const asked = []
-  const harness = await loadScript('views/student/Chat.vue', { api: {
-    getChatHistory: async () => [],
+  const harness = await loadScript('views/student/Knowledge.vue', { api: {
+    searchKnowledge: async () => [], getConsent: async () => ({ agreed: true }),
     askKnowledge: async (content) => {
       asked.push(content)
       return {
@@ -1025,12 +1082,12 @@ test('知识问答展示回答与已审核来源，且不写入陪伴聊天记�
   assert.equal(list[1].answer, '焦虑是常见反应，与临床焦虑不同。')
   assert.equal(list[1].sources[0].articleId, 3)
   assert.equal(list[1].degraded, false)
-  assert.equal(harness.bindings.messages.value.length, 0)
+  assert.equal(harness.bindings.entries.value.length, 0, '问答结果不混入知识条目列表')
 })
 
 test('危机提示不带来源并可跳转危机资源页', async () => {
-  const harness = await loadScript('views/student/Chat.vue', { api: {
-    getChatHistory: async () => [],
+  const harness = await loadScript('views/student/Knowledge.vue', { api: {
+    searchKnowledge: async () => [], getConsent: async () => ({ agreed: true }),
     askKnowledge: async () => ({
       answer: '请立即联系身边信任的人，拨打 12356 或 110/120。',
       sources: [], crisis: true, insufficient: false, degraded: false
@@ -1049,8 +1106,8 @@ test('危机提示不带来源并可跳转危机资源页', async () => {
 test('知识问答完成后可清空记录，发送中不重复请求', async () => {
   const pending = deferred()
   let calls = 0
-  const harness = await loadScript('views/student/Chat.vue', { api: {
-    getChatHistory: async () => [],
+  const harness = await loadScript('views/student/Knowledge.vue', { api: {
+    searchKnowledge: async () => [], getConsent: async () => ({ agreed: true }),
     askKnowledge: async () => { calls++; return pending.promise }
   } })
   await harness.mount()
@@ -1068,8 +1125,8 @@ test('知识问答完成后可清空记录，发送中不重复请求', async ()
 })
 
 test('知识问答请求失败时给出兜底提示，不伪造来源', async () => {
-  const harness = await loadScript('views/student/Chat.vue', { api: {
-    getChatHistory: async () => [],
+  const harness = await loadScript('views/student/Knowledge.vue', { api: {
+    searchKnowledge: async () => [], getConsent: async () => ({ agreed: true }),
     askKnowledge: async () => { throw new Error('503') }
   } })
   await harness.mount()
@@ -1085,7 +1142,7 @@ test('知识问答请求失败时给出兜底提示，不伪造来源', async ()
 test('聊天发送失败时撤回用户气泡并把内容放回输入框', async () => {
   const harness = await loadScript('views/student/Chat.vue', { api: {
     getChatHistory: async () => [],
-    sendChat: async () => { throw new Error('1005') }
+    sendChat: async () => { throw Object.assign(new Error('请求过于频繁'), { businessCode: 1005 }) }
   } })
   await harness.mount()
   harness.bindings.input.value = '我最近很难受'
@@ -1095,8 +1152,142 @@ test('聊天发送失败时撤回用户气泡并把内容放回输入框', async
   assert.equal(harness.bindings.sending.value, false)
 })
 
+test('清空成功后迟到的发送回复和历史响应不再回填', async () => {
+  const reply = deferred(), history = deferred()
+  let reads = 0
+  const h = await loadScript('views/student/Chat.vue', { api: {
+    getChatHistory: async () => ++reads === 1 ? [] : history.promise,
+    sendChat: async () => reply.promise,
+    clearChatHistory: async () => {}
+  } })
+  await h.mount()
+  h.bindings.input.value = '清空前的问题'
+  const sending = h.bindings.onSend()
+  const loading = h.bindings.loadHistory()
+  await h.bindings.onClear()
+  reply.resolve('迟到的回复')
+  history.resolve([{ id: 1, role: 'USER', content: '迟到的历史' }])
+  await Promise.all([sending, loading])
+  assert.equal(h.bindings.messages.value.length, 0)
+  assert.equal(h.bindings.sending.value, false)
+  assert.equal(h.bindings.loadingHistory.value, false)
+})
+
+test('聊天在另一标签页被清空后重新读取且不恢复旧输入', async () => {
+  const h = await loadScript('views/student/Chat.vue', { api: {
+    getChatHistory: async () => [],
+    sendChat: async () => { throw Object.assign(new Error('聊天记录已清空'), { businessCode: 1008 }) }
+  } })
+  await h.mount()
+  h.bindings.input.value = '旧问题'
+  await h.bindings.onSend()
+  assert.equal(h.bindings.input.value, '')
+  assert.equal(h.bindings.uncertainMessage.value, '')
+  assert.equal(h.bindings.messages.value.length, 0)
+})
+
+test('清空请求期间禁止发送新消息', async () => {
+  const started = deferred(), clearing = deferred()
+  let sends = 0
+  const h = await loadScript('views/student/Chat.vue', { api: {
+    getChatHistory: async () => [{ id: 1, role: 'USER', content: '旧记录' }],
+    sendChat: async () => { sends++ },
+    clearChatHistory: async () => { started.resolve(); return clearing.promise }
+  } })
+  await h.mount()
+  const request = h.bindings.onClear()
+  await started.promise
+  assert.equal(h.bindings.clearing.value, true)
+  h.bindings.input.value = '清空期间的新问题'
+  await h.bindings.onSend()
+  assert.equal(sends, 0)
+  clearing.resolve()
+  await request
+  assert.equal(h.bindings.messages.value.length, 0)
+  assert.equal(h.bindings.clearing.value, false)
+})
+
+test('知识页后发起的搜索优先，旧关键词的结果不覆盖', async () => {
+  const first = deferred(), second = deferred()
+  const h = await loadScript('views/student/Knowledge.vue', { api: {
+    searchKnowledge: async (keyword) => keyword === '旧词' ? first.promise : second.promise
+  } })
+  h.bindings.keyword.value = '旧词'
+  const older = h.bindings.loadEntries()
+  h.bindings.keyword.value = '新词'
+  const newer = h.bindings.loadEntries()
+  second.resolve([{ articleId: 2, title: '新词结果' }])
+  await newer
+  first.resolve([{ articleId: 1, title: '旧词结果' }])
+  await older
+  assert.deepEqual(h.bindings.entries.value.map((entry) => entry.articleId), [2])
+  assert.equal(h.bindings.loading.value, false)
+  assert.equal(h.bindings.failed.value, false)
+})
+
+test('同意状态查询遇到网络故障时保留登录并转到同意页', async () => {
+  let me = 0
+  const h = await loadScript('router/index.js', { api: {
+    getMe: async () => { me++; return { id: 7, username: 's', role: 'STUDENT' } },
+    getConsent: async () => { throw new Error('网络异常') }
+  } })
+  const guard = h.bindings.default.guard
+  assert.equal(await guard({ path: '/student/tasks', meta: {} }), '/student/consent')
+  assert.equal(await guard({ path: '/student/chat', meta: {} }), '/student/consent')
+  assert.equal(me, 1, '查询失败不应清除已验证的登录')
+})
+
+test('从指定批次切换到最新报告时移除地址中的批次参数', async () => {
+  let latest = 0
+  const h = await loadScript('views/student/Report.vue', {
+    route: { path: '/student/report', query: { batchId: 'b1' } },
+    api: { getLatestAssessment: async () => { latest++; return { id: 73 } } }
+  })
+  await h.bindings.loadLatest()
+  assert.equal(h.navigations.length, 1)
+  assert.equal(h.navigations[0].path, '/student/report')
+  assert.equal(h.navigations[0].query, undefined)
+  assert.equal(latest, 0, '由路由变化后的监听统一加载最新报告')
+})
+
+test('发布截止时间换算为北京时间后提交', async () => {
+  const sent = []
+  const h = await loadScript('views/teacher/Tasks.vue', { api: {
+    publishScreeningTask: async (payload) => { sent.push(payload) },
+    getTeacherTasks: async () => ({ records: [], total: 0, current: 1 })
+  } })
+  const ui = h.bindings
+  Object.assign(ui.form, { title: '期中筛查', classId: 10, deadline: '2026-12-20 18:30:00' })
+  await ui.onPublish()
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].title, '期中筛查')
+  assert.equal(sent[0].deadline, ui.toBeijingTime('2026-12-20 18:30:00'))
+  // 东八区环境下换算前后应完全一致。
+  if (new Date(2026, 0, 1).getTimezoneOffset() === -480) assert.equal(sent[0].deadline, '2026-12-20 18:30:00')
+})
+
+test('未签署同意的学生只能浏览知识条目，不显示提问区', async () => {
+  const h = await loadScript('views/student/Knowledge.vue', { api: {
+    searchKnowledge: async () => [{ articleId: 1, title: '条目' }],
+    getConsent: async () => ({ agreed: false })
+  } })
+  await h.mount()
+  assert.equal(h.bindings.consentAgreed.value, false)
+  assert.equal(h.bindings.entries.value.length, 1)
+  assert.equal(h.bindings.knowledgeMessages.value.length, 0)
+})
+
+test('同意状态查询失败时不显示提问区', async () => {
+  const h = await loadScript('views/student/Knowledge.vue', { api: {
+    searchKnowledge: async () => [],
+    getConsent: async () => { throw new Error('网络异常') }
+  } })
+  await h.mount()
+  assert.equal(h.bindings.consentAgreed.value, null)
+})
+
 test('学生端来源链接只允许 http 与 https', async () => {
-  const harness = await loadScript('views/student/Chat.vue', { api: { getChatHistory: async () => [] } })
+  const harness = await loadScript('views/student/Knowledge.vue', { api: { searchKnowledge: async () => [] } })
   await harness.mount()
   const { safeSource } = harness.bindings
   assert.equal(safeSource('https://example.org/ref'), 'https://example.org/ref')
@@ -1161,6 +1352,19 @@ test('共享撤回失败保留授权状态，成功后才改变显示',async()=>
   fail=false;await h.bindings.toggleSharing();assert.equal(h.bindings.intake.shareSummary,false)
 })
 
+test('编辑共享草稿不会改变已保存的授权状态', async () => {
+  const h = await loadScript('views/student/Scale.vue', { api: {
+    ...taskApi,
+    getScreeningIntake: async () => ({ ...savedIntake, shareSummary: true }),
+    saveScreeningIntake: async (_id, draft) => ({ ...draft, saved: true })
+  } })
+  await h.mount()
+  h.bindings.intake.shareSummary = false
+  assert.equal(h.bindings.savedShareSummary.value, true)
+  await h.bindings.saveIntake()
+  assert.equal(h.bindings.savedShareSummary.value, false)
+})
+
 test('未提供和不愿回答不被报告解释为没有影响或不需帮助',()=>{
   assert.equal(screening.contextText('impact','NOT_PROVIDED'),'未提供')
   assert.equal(screening.contextText('helpSeeking','DECLINED'),'未提供（不愿回答）')
@@ -1177,6 +1381,30 @@ test('共享请求期间的其他草稿不会被误标为已保存',async()=>{
   assert.equal(h.bindings.intakeDirty.value,true);assert.equal(h.bindings.canAnswer.value,false)
 })
 
+test('任务截止且补充信息有草稿时仍可按已保存授权状态切换共享',async()=>{
+  const source=await readFile(new URL('../src/views/student/Scale.vue',import.meta.url),'utf8')
+  assert.doesNotMatch(source.match(/<el-button[^>]*@click="toggleSharing"[^>]*>/)[0],/intakeDirty/)
+  const calls=[]
+  const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,
+    getStudentTask:async()=>({...assignedTask,closed:true}),
+    setScreeningSharing:async(id,share)=>{calls.push([id,share])}}})
+  await h.mount()
+  h.bindings.intake.narrative='截止后仍保留的未保存自述'
+  h.bindings.intake.shareSummary=true
+  assert.equal(h.bindings.intakeDirty.value,true)
+  assert.equal(h.bindings.canAnswer.value,false)
+  await h.bindings.toggleSharing()
+  assert.deepEqual(calls,[[42,true]])
+  assert.equal(h.bindings.savedShareSummary.value,true)
+  assert.equal(h.bindings.intake.narrative,'截止后仍保留的未保存自述')
+  assert.equal(h.bindings.intakeDirty.value,true)
+  h.bindings.intake.shareSummary=false
+  await h.bindings.toggleSharing()
+  assert.deepEqual(calls,[[42,true],[42,false]])
+  assert.equal(h.bindings.savedShareSummary.value,false)
+  assert.equal(h.bindings.intake.narrative,'截止后仍保留的未保存自述')
+})
+
 
 test('报告详情只展示最后选择的结果，旧安全提示不能迟到覆盖',async()=>{
   const a=deferred(),b=deferred()
@@ -1184,4 +1412,31 @@ test('报告详情只展示最后选择的结果，旧安全提示不能迟到�
   const first=h.bindings.showReport(1),second=h.bindings.showReport(2)
   b.resolve({id:2,safetyConcern:true});await second;a.resolve({id:1,safetyConcern:false});await first
   assert.equal(h.bindings.latest.value.id,2);assert.equal(h.bindings.latest.value.safetyConcern,true)
+})
+
+test('指定批次时加载该轮报告，GAD-7 单份报告显示安全项尚未评估', async () => {
+  const expected = { id: 73, ruleVersion: 'v1', safetyConcern: null }
+  const h = await loadScript('views/student/Report.vue', { api: {
+    getScreeningBatch: async id => { assert.equal(id, fixedBatch); return { assessmentId: 73 } },
+    getAssessment: async id => { assert.equal(id, 73); return expected },
+    getLatestAssessment: async () => ({ id: 99 })
+  } })
+  await h.bindings.loadRouteReport(fixedBatch)
+  assert.equal(h.bindings.latest.value.id, 73)
+  assert.equal(h.bindings.safetyText(expected), '尚未评估')
+})
+
+test('聊天响应丢失后读取已保存的消息且不会恢复为待发送草稿', async () => {
+  let reads = 0
+  const content = '我想和你聊一聊'
+  const h = await loadScript('views/student/Chat.vue', { api: {
+    getChatHistory: async () => ++reads === 1 ? [] : [{ id: 1, role: 'USER', content }],
+    sendChat: async () => { throw new Error('连接中断') }
+  } })
+  await h.mount()
+  h.bindings.input.value = content
+  await h.bindings.onSend()
+  assert.equal(h.bindings.input.value, '')
+  assert.equal(h.bindings.uncertainMessage.value, content)
+  assert.deepEqual(h.bindings.messages.value.map(message => message._id), ['server-1'])
 })

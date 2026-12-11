@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sms.common.Result;
 import com.sms.security.UserContext;
 import com.sms.security.RequireRole;
-import com.sms.service.AssessmentService;
+import com.sms.service.student.AssessmentService;
 import com.sms.vo.AssessmentVO;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;

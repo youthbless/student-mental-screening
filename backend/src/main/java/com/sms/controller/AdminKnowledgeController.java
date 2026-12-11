@@ -5,7 +5,7 @@ import com.sms.common.Result;
 import com.sms.dto.*;
 import com.sms.entity.KnowledgeVersion;
 import com.sms.security.RequireRole;
-import com.sms.service.AdminKnowledgeService;
+import com.sms.service.admin.AdminKnowledgeService;
 import com.sms.vo.KnowledgeArticleVO;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;

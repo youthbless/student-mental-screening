@@ -1,0 +1,78 @@
+package com.sms.service.shared;
+
+import com.sms.service.teacher.TeacherDataScope;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.sms.common.*;
+import com.sms.common.enums.Role;
+import com.sms.utils.PageParams;
+import com.sms.dto.ScreeningTaskPublishRequest;
+import com.sms.entity.*;
+import com.sms.mapper.*;
+import com.sms.vo.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.*;
+import java.util.Objects;
+
+@Service
+public class ScreeningTaskService {
+    private final ScreeningTaskMapper tasks;
+    private final SchoolClassMapper classes;
+    private final UserMapper users;
+    private final AuditLogWriter audits;
+    private final TeacherDataScope scope;
+
+    public ScreeningTaskService(ScreeningTaskMapper tasks, SchoolClassMapper classes, UserMapper users,
+                                AuditLogWriter audits, TeacherDataScope scope) {
+        this.tasks=tasks; this.classes=classes; this.users=users; this.audits=audits; this.scope=scope;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Long publish(ScreeningTaskPublishRequest req) {
+        Long teacherId = scope.teacherId();
+        // 与账号和班级维护使用相同的锁顺序，确保名单快照与移班、改派串行。
+        if (users.lockEnabledAdminIds().isEmpty()) throw new BizException(409, "系统缺少可用管理员");
+        User teacher = users.selectForUpdate(teacherId);
+        if (teacher==null || !Role.COUNSELOR.matches(teacher.getRole()) || !Boolean.TRUE.equals(teacher.getEnabled()))
+            throw new BizException(ResultCode.FORBIDDEN);
+        SchoolClass group = classes.selectForUpdate(req.getClassId());
+        if (group==null || !Objects.equals(group.getTeacherId(),teacherId)) throw new BizException(ResultCode.NOT_FOUND);
+        var now = tasks.databaseNow();
+        if (!req.getDeadline().isAfter(now)) throw new BizException(400, "截止时间必须晚于服务器当前时间");
+        ScreeningTask task = new ScreeningTask();
+        task.setClassId(group.getId()); task.setPublisherId(teacherId); task.setTitle(req.getTitle().trim());
+        task.setDeadline(req.getDeadline()); task.setCreatedAt(now); tasks.insert(task);
+        int count = tasks.snapshot(task.getId(),group.getId());
+        if (count==0) throw new BizException(400, "班级没有学生，无法发布任务");
+        audits.write(teacherId, "发布筛查任务",
+                "任务ID=" + task.getId() + "；班级ID=" + group.getId() + "；名单人数=" + count, now);
+        return task.getId();
+    }
+
+    public Page<ScreeningTaskVO> teacherList(int page,int size,Long classId) {
+        Long teacherId=scope.teacherId(); PageParams.validate(page, size);
+        if (classId!=null && classId<1) throw new BizException(400,"班级 ID 不正确");
+        return tasks.teacherPage(new Page<>(page,size),teacherId,classId);
+    }
+
+    public Page<StudentTaskVO> studentList(Long studentId,int page,int size) {
+        PageParams.validate(page, size); return tasks.studentPage(new Page<>(page,size),studentId);
+    }
+
+    public StudentTaskVO studentTask(Long studentId,Long taskId) {
+        if (taskId==null || taskId<1) throw new BizException(400,"任务 ID 不正确");
+        StudentTaskVO task=tasks.studentTask(studentId,taskId);
+        if (task==null) throw new BizException(ResultCode.NOT_FOUND);
+        return task;
+    }
+
+    public StudentTaskVO requireAssigned(Long studentId,String batchId) {
+        StudentTaskVO task=tasks.assignedBatch(studentId,batchId);
+        if (task==null) throw new BizException(ResultCode.NOT_FOUND);
+        return task;
+    }
+
+    public void requireOpen(Long studentId,String batchId) {
+        StudentTaskVO task=requireAssigned(studentId,batchId);
+        if (!task.getDeadline().isAfter(tasks.databaseNow())) throw new BizException(409,"任务已截止，不能继续提交");
+    }
+}

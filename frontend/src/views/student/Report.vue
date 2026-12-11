@@ -1,10 +1,10 @@
 <template>
   <div class="report-page" v-loading="loading">
     <el-alert v-if="detailError" title="报告加载失败，请重新选择或刷新页面。" type="error" :closable="false" />
-    <el-empty v-if="!loading && !latest" description="暂无报告，请从教师发布的任务完成量表" />
+    <el-empty v-if="!loading && !detailError && !latest" description="暂无报告，请从教师发布的任务完成量表" />
     <el-card v-if="latest" class="latest">
       <div class="head">
-        <h3>{{ viewingLatest ? '最新筛查报告' : '历史筛查报告' }}</h3>
+        <h3>{{ viewingLatest ? '最新筛查报告' : '筛查报告' }}</h3>
         <el-button v-if="!viewingLatest" link type="primary" @click="loadLatest">查看最新报告</el-button>
       </div>
       <template v-if="latest.ruleVersion">
@@ -12,6 +12,7 @@
         <p>筛查反映本轮两项症状关注方向，不是疾病诊断；低于提示界值不能排除其他困扰。</p>
         <el-alert v-if="latest.safetyConcern" type="error" show-icon :closable="false" class="section"
           title="存在安全关注线索，需及时由专业人员进一步安全评估；不等待另一份量表，也不等同于当前即刻危险。" />
+        <p v-else-if="latest.safetyConcern == null">安全关注尚未评估。</p>
         <el-alert v-if="latest.reviewRequired" :type="latest.safetyConcern?'error':'warning'" :closable="false" class="section"
           title="本轮建议人工复核。系统显示待复核不代表已经联系到教师或完成处置，请通过学校渠道主动求助。" />
         <p v-if="latest.reviewReasons?.length">复核依据：{{ latest.reviewReasons.map(code=>REVIEW_TEXT[code] || '需进一步核实').join('；') }}</p>
@@ -58,7 +59,7 @@
       <h4>报告历史</h4>
       <el-table :data="list" stripe v-loading="loadingHistory">
         <el-table-column label="关注方向／记录版本" min-width="180"><template #default="{row}">{{ row.ruleVersion?(FOCUS_TEXT[row.focusDirection] || '待核对'):'旧版记录' }}</template></el-table-column>
-        <el-table-column label="安全关注" width="100"><template #default="{row}">{{ row.ruleVersion?(row.safetyConcern?'需及时评估':'本轮未触发'):'旧版未单列' }}</template></el-table-column>
+        <el-table-column label="安全关注" width="100"><template #default="{row}">{{ safetyText(row) }}</template></el-table-column>
         <el-table-column prop="createdAt" label="生成时间" min-width="170" />
         <el-table-column label="操作" width="100"><template #default="{row}"><el-button link type="primary" @click="showReport(row.id)">查看详情</el-button></template></el-table-column>
       </el-table>
@@ -68,12 +69,13 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { FOCUS_TEXT, REVIEW_TEXT, contextText, severityText } from '@/utils/screening'
-import { getAssessments, getLatestAssessment, getAssessment } from '@/api'
+import { getAssessments, getLatestAssessment, getAssessment, getScreeningBatch } from '@/api'
 
 const router = useRouter()
+const route = useRoute()
 const list = ref([])
 const latest = ref(null)
 const loading = ref(true)
@@ -90,6 +92,12 @@ function levelText(l) {
 }
 function scaleName(t) {
   return t === 'GAD7' ? 'GAD-7' : 'PHQ-9'
+}
+
+function safetyText(report) {
+  if (!report.ruleVersion) return '旧版未单列'
+  if (report.safetyConcern == null) return '尚未评估'
+  return report.safetyConcern ? '需及时评估' : '本轮未触发'
 }
 
 async function loadHistory(nextPage = 1) {
@@ -118,11 +126,24 @@ async function loadDetail(fetchReport, isLatest) {
   } catch { if (requestId===detailRequest) detailError.value=true }
   finally { if (requestId===detailRequest) loading.value=false }
 }
-async function loadLatest() { return loadDetail(()=>getLatestAssessment(),true) }
+// 地址里仍带着旧批次时先移除它，由路由监听加载最新报告，保证刷新后显示的仍是最新报告。
+async function loadLatest() {
+  if (route.query?.batchId) return router.replace({ path: '/student/report' })
+  return loadDetail(()=>getLatestAssessment(),true)
+}
 async function showReport(id) { return loadDetail(()=>getAssessment(id),false) }
-onBeforeUnmount(()=>{ detailRequest++; historyRequest++ })
 
-onMounted(() => Promise.allSettled([loadHistory(), loadLatest()]))
+async function loadRouteReport(batchId) {
+  if (!batchId) return loadLatest()
+  return loadDetail(async () => {
+    const batch = await getScreeningBatch(batchId)
+    return batch.assessmentId ? getAssessment(batch.assessmentId) : null
+  }, false)
+}
+
+watch(() => route.query?.batchId, loadRouteReport, { immediate: true })
+onMounted(loadHistory)
+onBeforeUnmount(()=>{ detailRequest++; historyRequest++ })
 </script>
 
 <style scoped>

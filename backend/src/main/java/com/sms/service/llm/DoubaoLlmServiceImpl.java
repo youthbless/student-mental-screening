@@ -46,10 +46,8 @@ public class DoubaoLlmServiceImpl implements LlmService {
                 PromptTemplates.EMPATHY_SYSTEM,
                 wrapUserMessage(userMsg),
                 wrapHistoricalUserMessages(history));
-        if (content == null) {
-            return FallbackTemplates.empathyFallback();
-        }
-        return cleanReply(content);
+        String reply = cleanReply(content);
+        return reply == null || reply.isBlank() ? FallbackTemplates.empathyFallback() : reply;
     }
 
     /**

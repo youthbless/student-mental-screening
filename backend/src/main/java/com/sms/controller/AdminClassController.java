@@ -6,7 +6,7 @@ import com.sms.dto.ClassStudentAssignRequest;
 import com.sms.dto.SchoolClassSaveRequest;
 import com.sms.entity.SchoolClass;
 import com.sms.security.RequireRole;
-import com.sms.service.AdminClassService;
+import com.sms.service.admin.AdminClassService;
 import com.sms.vo.ClassStudentVO;
 import com.sms.vo.SchoolClassVO;
 import jakarta.validation.Valid;

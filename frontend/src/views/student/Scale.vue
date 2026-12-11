@@ -5,8 +5,10 @@
         <strong>{{ task?.title || '教师筛查任务' }}</strong>
         <span>本轮已完成 {{ completedTypes.length }} / 2 份量表</span>
         <el-button link type="primary" @click="router.push('/student/tasks')">返回任务列表</el-button>
-        <el-button v-if="completedTypes.length" link type="primary" @click="router.push('/student/report')">查看报告</el-button>
+        <el-button v-if="completedTypes.length" link type="primary" @click="openReport">查看报告</el-button>
       </div>
+      <el-alert v-if="safetyConcern" type="error" :closable="false" class="notice"
+        title="本轮结果需要优先人工跟进，请查看本轮报告与求助提示。" />
       <el-alert v-if="batchComplete" type="success" :closable="false" class="notice"
         title="本任务的两份量表已完成，请查看报告。再次筛查需等待教师发布新任务。" />
       <p v-if="task">截止时间：{{ task.deadline }}（北京时间，以服务器校验为准）</p>
@@ -27,8 +29,9 @@
           <div v-if="!intakeLocked || !intakeSaved" class="intake-actions"><el-button type="primary" :loading="savingIntake" :disabled="!intake.adultConfirmed || task.closed" @click="saveIntake">{{ intakeSaved ? '保存补充信息' : '保存并进入量表' }}</el-button></div>
         </el-form>
         <div v-if="intakeSaved" class="intake-actions">
-          <span>{{ intake.shareSummary ? '本任务已授权共享持续时间／生活影响摘要' : '本任务未授权共享摘要' }}</span>
-          <el-button :loading="sharing" :disabled="savingIntake || submitting || intakeDirty" @click="toggleSharing">{{ intake.shareSummary ? '撤回本任务共享' : '授权共享本任务摘要' }}</el-button>
+          <span>{{ savedShareSummary ? '本任务已授权共享持续时间／生活影响摘要' : '本任务未授权共享摘要' }}</span>
+          <span v-if="intake.shareSummary !== savedShareSummary">共享设置待保存</span>
+          <el-button :loading="sharing" :disabled="savingIntake || submitting" @click="toggleSharing">{{ savedShareSummary ? '撤回本任务共享' : '授权共享本任务摘要' }}</el-button>
         </div>
         <p class="hint">共享默认关闭，拒绝共享仍可筛查。首次量表提交后补充信息固定，共享授权仍可单独改变；自述和求助选择不在共享摘要中。</p>
         <el-button link type="primary" @click="router.push('/student/crisis')">查看求助资源</el-button>
@@ -88,9 +91,11 @@ const router=useRouter(), route=useRoute()
 const type=ref('PHQ9'), questions=ref([]), answers=ref([])
 const loading=ref(false), submitting=ref(false), initializing=ref(true), loadError=ref(false)
 const batchId=ref(''), completedTypes=ref([]), task=ref(null)
+const safetyConcern = ref(false)
 const intake=reactive({narrative:'',duration:'NOT_PROVIDED',impact:'NOT_PROVIDED',helpSeeking:'NOT_PROVIDED',adultConfirmed:false,shareSummary:false})
 const intakeSaved=ref(false), intakeLocked=ref(false), savingIntake=ref(false), sharing=ref(false)
 const storedIntake=ref('')
+const savedShareSummary = computed(() => storedIntake.value ? JSON.parse(storedIntake.value)[5] : false)
 const intakeSignature=()=>JSON.stringify([intake.narrative,intake.duration,intake.impact,intake.helpSeeking,intake.adultConfirmed,intake.shareSummary])
 const intakeDirty=computed(()=>intakeSaved.value && intakeSignature()!==storedIntake.value)
 const batchComplete=computed(()=>completedTypes.value.length===2)
@@ -98,6 +103,10 @@ const canAnswer=computed(()=>!!task.value && intakeSaved.value && !intakeDirty.v
 const answeredCount=computed(()=>answers.value.filter(a=>a!==null && a!==undefined).length)
 const answeredAll=computed(()=>questions.value.length>0 && answeredCount.value===questions.value.length)
 let generation=0, questionSeq=0
+
+function openReport() {
+  return router.push(`/student/report?batchId=${batchId.value}`)
+}
 
 async function loadQuestions() {
   if (!canAnswer.value || loading.value) return
@@ -114,6 +123,7 @@ async function loadQuestions() {
 async function initialize() {
   const gen=++generation; questionSeq++
   task.value=null; batchId.value=''; completedTypes.value=[]; questions.value=[]; answers.value=[]
+  safetyConcern.value = false
   initializing.value=true; loadError.value=false; loading.value=false; intakeSaved.value=false; intakeLocked.value=false
   try {
     const detail=await getStudentTask(route.params.taskId)
@@ -123,6 +133,7 @@ async function initialize() {
     task.value=detail; batchId.value=detail.batchId
     Object.assign(intake,saved); intakeSaved.value=saved.saved; intakeLocked.value=saved.locked; storedIntake.value=intakeSignature()
     completedTypes.value=batch.records.map(r=>r.scaleType)
+    safetyConcern.value = batch.safetyConcern === true
     type.value=completedTypes.value.includes('PHQ9')?'GAD7':'PHQ9'
     await loadQuestions()
   } catch { if (gen===generation) { loadError.value=true; task.value=null; batchId.value='' } }
@@ -138,10 +149,11 @@ async function onSubmit() {
     const report=await submitScale({batchId:batchId.value,scaleType:type.value,answers:[...answers.value]})
     if (gen!==generation) return
     completedTypes.value=report.sources.map(source=>source.scaleType); intakeLocked.value=true; answers.value=[]
+    safetyConcern.value = report.safetyConcern === true
     if (report.batchComplete || report.safetyConcern) {
       if (report.safetyConcern) ElMessage.warning('本次结果需要优先人工跟进，请查看报告与求助提示')
       else ElMessage.success('本任务两份量表已完成，综合报告已生成')
-      router.push('/student/report')
+      openReport()
     } else {
       ElMessage.success('本次报告已生成，请继续完成本任务另一份量表')
       type.value=type.value==='PHQ9'?'GAD7':'PHQ9'; await loadQuestions()
@@ -160,9 +172,11 @@ async function onSubmit() {
         const saved=batch.records.map(r=>r.scaleType)
         if (!saved.includes(type.value) || completedTypes.value.includes(type.value)) return
         completedTypes.value=saved; intakeLocked.value=true; answers.value=[]
-        if (batchComplete.value) {
-          ElMessage.success('本次作答已保存，请查看报告')
-          router.push('/student/report')
+        safetyConcern.value = batch.safetyConcern === true
+        if (batch.safetyConcern || batchComplete.value) {
+          if (batch.safetyConcern) ElMessage.warning('本次结果需要优先人工跟进，请查看报告与求助提示')
+          else ElMessage.success('本次作答已保存，请查看报告')
+          openReport()
         } else {
           ElMessage.success('本次作答已保存，请继续完成本任务另一份量表')
           type.value=type.value==='PHQ9'?'GAD7':'PHQ9'; await loadQuestions()
@@ -185,8 +199,9 @@ async function saveIntake() {
   finally { savingIntake.value=false }
 }
 async function toggleSharing() {
-  if (sharing.value || submitting.value || savingIntake.value || intakeDirty.value || !task.value) return
-  const gen=generation, next=!intake.shareSummary
+  if (sharing.value || submitting.value || savingIntake.value || !task.value) return
+  // 共享是独立操作，按服务端已保存状态切换；其他补充信息草稿和任务截止不阻塞授权。
+  const gen=generation, next=!savedShareSummary.value
   sharing.value=true
   try {
     await setScreeningSharing(task.value.id,next)

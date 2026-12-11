@@ -19,7 +19,7 @@ public class RiskRecord {
 
     private Long assessmentId;
 
-    /** 新版为 SAFETY / REVIEW；RED / YELLOW 仅保留历史语义。 */
+    /** 新版为 {@link com.sms.common.enums.RiskRecordLevel} 的名称；RED / YELLOW 仅保留历史语义。 */
     private String level;
     private String batchId;
     private Long taskId;
@@ -27,7 +27,7 @@ public class RiskRecord {
 
     private String reason;
 
-    /** PENDING / REVIEWED */
+    /** {@link com.sms.common.enums.RiskRecordStatus} 的名称 */
     private String status;
 
     private Long reviewerId;

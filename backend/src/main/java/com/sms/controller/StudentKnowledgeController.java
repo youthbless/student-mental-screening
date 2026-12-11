@@ -4,7 +4,7 @@ import com.sms.common.Result;
 import com.sms.dto.KnowledgeAskRequest;
 import com.sms.security.RequireRole;
 import com.sms.security.UserContext;
-import com.sms.service.StudentKnowledgeService;
+import com.sms.service.student.StudentKnowledgeService;
 import com.sms.vo.KnowledgeAnswerVO;
 import com.sms.vo.KnowledgeEntryVO;
 import jakarta.validation.Valid;

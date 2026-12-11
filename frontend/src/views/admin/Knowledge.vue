@@ -81,6 +81,7 @@
 <script setup>
 import { onMounted, onBeforeUnmount, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { safeSource } from '@/utils/sourceUrl'
 import { getAdminKnowledge, getAdminKnowledgeDetail, createAdminKnowledge, updateAdminKnowledge,
   recordKnowledgeReview, setKnowledgeStatus, getKnowledgeVersions } from '@/api'
 
@@ -96,9 +97,6 @@ const reviewForm=reactive({reviewerName:'',reviewedOn:'',reviewEvidence:''})
 const reviewRules=Object.fromEntries(Object.keys(reviewForm).map(key=>[key,[{required:true,message:'请填写此项',trigger:'blur'}]]))
 const historyVisible=ref(false),history=ref([]),historyTotal=ref(0),historyPage=ref(1),historyId=ref(null),historyTitle=ref(''),historyLoading=ref(false),historyError=ref(false)
 const futureDate=date=>date.getTime()>new Date().setHours(23,59,59,999)
-function safeSource(value) {
-  try { const url=new URL(value);return ['http:','https:'].includes(url.protocol) && !url.username && !url.password ? url.href : null } catch { return null }
-}
 async function loadList(nextPage=1) {
   const sequence=++listSequence;loading.value=true;listError.value=false
   try { const data=await getAdminKnowledge({page:nextPage,size:10,keyword:keyword.value||undefined,enabled:typeof enabledFilter.value==='boolean'?enabledFilter.value:undefined})

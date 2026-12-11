@@ -21,7 +21,7 @@ public interface TeacherTaskResultMapper {
           CASE WHEN p.id IS NOT NULL AND g.id IS NOT NULL THEN
                  CASE WHEN a.other_scale_record_id IS NOT NULL THEN a.focus_direction END
                WHEN p.id IS NOT NULL OR g.id IS NOT NULL THEN 'INCOMPLETE' END AS focus_direction,
-          CASE WHEN a.rule_version IS NOT NULL THEN a.safety_concern END AS safety_concern,
+          CASE WHEN a.rule_version IS NOT NULL AND p.id IS NOT NULL THEN a.safety_concern END AS safety_concern,
           CASE WHEN a.rule_version IS NOT NULL THEN a.review_required END AS review_required,a.rule_version,
         """ + "COALESCE(" + SHARED + ",0) AS summary_shared, CASE WHEN " + SHARED +
         " THEN i.duration END AS duration, CASE WHEN " + SHARED + " THEN i.impact END AS impact " + """

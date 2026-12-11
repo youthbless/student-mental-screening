@@ -3,7 +3,7 @@ package com.sms.controller;
 import com.sms.common.Result;
 import com.sms.dto.ReviewRequest;
 import com.sms.security.RequireRole;
-import com.sms.service.RiskRecordService;
+import com.sms.service.teacher.RiskRecordService;
 import com.sms.vo.RiskRecordVO;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import jakarta.validation.Valid;

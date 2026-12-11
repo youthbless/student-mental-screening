@@ -55,6 +55,10 @@ public class AuthInterceptor implements HandlerInterceptor {
                 || !Objects.equals(account.getRole(), user.getRole())) {
             throw new BizException(ResultCode.UNAUTHORIZED);
         }
+        String expectedUserId = request.getHeader("X-SMS-User-Id");
+        if (expectedUserId != null && !expectedUserId.equals(user.getUserId().toString())) {
+            throw new BizException(401, "登录账号已变更，请重新登录");
+        }
         user.setUsername(account.getUsername());
         user.setRealName(account.getRealName());
 

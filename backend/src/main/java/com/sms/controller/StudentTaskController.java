@@ -3,12 +3,12 @@ package com.sms.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sms.common.Result;
 import com.sms.security.*;
-import com.sms.service.ScreeningTaskService;
+import com.sms.service.shared.ScreeningTaskService;
 import com.sms.vo.StudentTaskVO;
 import com.sms.vo.ScreeningIntakeVO;
 import com.sms.dto.ScreeningIntakeRequest;
 import com.sms.dto.ScreeningSharingRequest;
-import com.sms.service.ScreeningIntakeService;
+import com.sms.service.student.ScreeningIntakeService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 

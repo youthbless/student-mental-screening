@@ -2,7 +2,7 @@ package com.sms.controller;
 
 import com.sms.common.Result;
 import com.sms.security.RequireRole;
-import com.sms.service.DashboardService;
+import com.sms.service.teacher.DashboardService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;

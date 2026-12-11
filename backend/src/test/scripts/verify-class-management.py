@@ -211,7 +211,7 @@ class Preview(SimpleHTTPRequestHandler):
 
     def proxy(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0))) or None
-        headers = {key: self.headers[key] for key in ("Content-Type", "Cookie", "Authorization") if key in self.headers}
+        headers = {key: self.headers[key] for key in ("Content-Type", "Cookie", "Authorization", "X-SMS-User-Id") if key in self.headers}
         outgoing = urllib.request.Request(f"http://127.0.0.1:{h.API_PORT}" + self.path, data=body, headers=headers, method=self.command)
         try:
             response = urllib.request.urlopen(outgoing, timeout=15)

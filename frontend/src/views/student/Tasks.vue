@@ -9,7 +9,14 @@
       <el-table-column prop="deadline" label="截止时间（北京时间）" width="190" />
       <el-table-column label="完成状态" width="140"><template #default="{row}">{{ row.submittedCount === 2 ? '已完成' : `已完成 ${row.submittedCount} / 2 份` }}</template></el-table-column>
       <el-table-column label="任务状态" width="100"><template #default="{row}"><el-tag :type="row.closed?'info':'success'">{{ row.closed?'已截止':'进行中' }}</el-tag></template></el-table-column>
-      <el-table-column label="操作" width="180"><template #default="{row}"><el-button v-if="!row.closed && row.submittedCount<2" type="primary" link @click="startTask(row)">{{ row.submittedCount?'继续作答':'开始作答' }}</el-button><el-button v-else-if="row.submittedCount" type="primary" link @click="router.push('/student/report')">查看我的报告</el-button><span v-else class="closed">未作答，已截止</span><el-button type="primary" link @click="router.push(`/student/tasks/${row.id}/scale`)">补充信息与授权</el-button></template></el-table-column>
+      <el-table-column label="操作" width="250">
+        <template #default="{row}">
+          <el-button v-if="!row.closed && row.submittedCount < 2" type="primary" link @click="startTask(row)">{{ row.submittedCount ? '继续作答' : '开始作答' }}</el-button>
+          <el-button v-if="row.submittedCount" type="primary" link @click="router.push(`/student/report?batchId=${row.batchId}`)">查看我的报告</el-button>
+          <span v-if="row.closed && !row.submittedCount" class="closed">未作答，已截止</span>
+          <el-button type="primary" link @click="router.push(`/student/tasks/${row.id}/scale`)">补充信息与授权</el-button>
+        </template>
+      </el-table-column>
     </el-table>
     <el-pagination v-if="!loading && !loadError" v-model:current-page="page" :page-size="10" :total="total" layout="total, prev, pager, next" @current-change="loadTasks" />
   </el-card>

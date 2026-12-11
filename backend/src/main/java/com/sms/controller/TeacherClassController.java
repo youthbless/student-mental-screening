@@ -3,7 +3,7 @@ package com.sms.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sms.common.Result;
 import com.sms.security.RequireRole;
-import com.sms.service.TeacherClassService;
+import com.sms.service.teacher.TeacherClassService;
 import com.sms.vo.TeacherClassVO;
 import com.sms.vo.TeacherStudentVO;
 import org.springframework.web.bind.annotation.*;

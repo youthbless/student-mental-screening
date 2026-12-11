@@ -5,7 +5,7 @@ import com.sms.common.Result;
 import com.sms.dto.*;
 import com.sms.entity.HelpResource;
 import com.sms.security.RequireRole;
-import com.sms.service.HelpResourceService;
+import com.sms.service.admin.HelpResourceService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 

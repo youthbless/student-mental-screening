@@ -6,7 +6,7 @@ import com.sms.dto.LoginRequest;
 import com.sms.dto.RegisterRequest;
 import com.sms.security.CurrentUser;
 import com.sms.security.UserContext;
-import com.sms.service.AuthService;
+import com.sms.service.shared.AuthService;
 import com.sms.vo.LoginResponse;
 import com.sms.vo.UserVO;
 import jakarta.servlet.http.Cookie;

@@ -46,6 +46,20 @@ class AccountAuthenticationTest {
         assertNull(UserContext.get());
     }
 
+    @Test void browserRequestRejectsCookieForDifferentAccount() throws Exception {
+        var request = new MockHttpServletRequest();
+        request.setCookies(new Cookie("sms_token", token("ADMIN", 0L)));
+        request.addHeader("X-SMS-User-Id", "8");
+        assertEquals(401, assertThrows(BizException.class, () ->
+                interceptor.preHandle(request, new MockHttpServletResponse(), handler("admin"))).getCode());
+        assertNull(UserContext.get());
+
+        request.removeHeader("X-SMS-User-Id");
+        request.addHeader("X-SMS-User-Id", "7");
+        assertTrue(interceptor.preHandle(request, new MockHttpServletResponse(), handler("admin")));
+        assertEquals(7L, UserContext.getUserId());
+    }
+
     @Test void disabledOrDeletedAccountCannotReuseAValidSignedToken() {
         account.setEnabled(false);
         assertUnauthorized(token("ADMIN", 0L));

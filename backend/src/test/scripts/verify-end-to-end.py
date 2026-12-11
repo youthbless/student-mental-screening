@@ -53,13 +53,22 @@ def verify():
     check(not intake['shareSummary'] and intake['duration']=='DECLINED','S03: optional private context and refusal to answer do not enable sharing')
     partial=submit(student,bid,'PHQ9',[2,2,2,2,1,1,1,0,1])
     check(not partial['batchComplete'] and partial['safetyConcern'] and partial['reviewRequired'],'S03/S04: one PHQ9 produces partial report with independent safety flag')
+    recovered = get(f'/scale/batch/{bid}', student)
+    check(recovered['assessmentId'] == partial['id'] and recovered['safetyConcern'] is True,
+          'S03/S04: batch recovery retains the saved report and safety flag')
     report=submit(student,bid,'GAD7',[0]*7)
     check(report['batchComplete'] and report['focusDirection']=='DEPRESSION' and report['safetyConcern'],'S04: completed round preserves separate symptom direction and safety concern')
     check(get(f'/assessment/{report["id"]}',student)['id']==report['id'],'S04: student can reopen own persisted complete report')
     for token,code in [(admin,403),(a,403),(other,404)]:request('GET',f'/assessment/{report["id"]}',token=token,code=code)
     check(True,'S04: administrator teacher and other student cannot read the full report')
     second_bid=get(f'/student/tasks/{task}',other)['batchId'];save_intake(other,task)
-    submit(other,second_bid,'PHQ9',[0]*9);submit(other,second_bid,'GAD7',[0]*7)
+    gad_only = submit(other, second_bid, 'GAD7', [0] * 7)
+    other_result = next(row for row in get(f'/teacher/tasks/{task}/results', a)['records']
+                        if row['studentId'] == accounts['student-b']['id'])
+    other_batch = get(f'/scale/batch/{second_bid}', other)
+    check(all(row['safetyConcern'] is None for row in (gad_only, other_result, other_batch)),
+          'S03/S04/T03: batch, student report and teacher result preserve unknown safety without PHQ9')
+    submit(other, second_bid, 'PHQ9', [0] * 9)
     rows=get(f'/teacher/tasks/{task}/results',a)['records'];mine=next(row for row in rows if row['studentId']==accounts['student-a']['id'])
     check(not mine['summaryShared'] and mine['duration'] is None and mine['impact'] is None,'T03: default-off sharing hides duration and impact while preserving basic task results')
     check(PRIVATE not in json.dumps(rows,ensure_ascii=False) and all('answers' not in row and 'aiSummary' not in row and 'helpSeeking' not in row for row in rows),'T03: teacher projection excludes narrative answers AI and help choices')

@@ -18,6 +18,9 @@
         <el-menu-item index="/student/chat">
           <el-icon><ChatDotRound /></el-icon><span>心理陪伴</span>
         </el-menu-item>
+        <el-menu-item index="/student/knowledge">
+          <el-icon><Reading /></el-icon><span>已审核知识</span>
+        </el-menu-item>
         <el-menu-item index="/student/crisis">
           <el-icon><FirstAidKit /></el-icon><span>危机资源</span>
         </el-menu-item>
@@ -50,29 +53,13 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useUserStore } from '@/store/user'
-import { getConsent } from '@/api'
 
-const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 const loggingOut = ref(false)
-
-onMounted(async () => {
-  // 求助资源和同意管理始终可访问，其余学生页面需先同意。
-  if (userStore.role === 'STUDENT' && !['/student/consent', '/student/crisis'].includes(route.path)) {
-    try {
-      const c = await getConsent()
-      if (!c.agreed) {
-        router.replace('/student/consent')
-      }
-    } catch (e) {
-      // 忽略，避免影响正常使用
-    }
-  }
-})
 
 async function onCommand(cmd) {
   if (cmd === 'logout' && !loggingOut.value) {

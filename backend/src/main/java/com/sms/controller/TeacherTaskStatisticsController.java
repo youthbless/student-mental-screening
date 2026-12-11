@@ -2,7 +2,7 @@ package com.sms.controller;
 
 import com.sms.common.Result;
 import com.sms.security.RequireRole;
-import com.sms.service.TeacherTaskStatisticsService;
+import com.sms.service.teacher.TeacherTaskStatisticsService;
 import com.sms.vo.TeacherTaskStatisticsVO;
 import org.springframework.web.bind.annotation.*;
 

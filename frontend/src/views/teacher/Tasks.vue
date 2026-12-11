@@ -48,7 +48,7 @@
             <el-option v-for="c in classes" :key="c.id" :value="c.id" :label="`${c.className}（${c.studentCount} 人）`" />
           </el-select>
         </el-form-item>
-        <el-form-item label="截止时间"><el-date-picker v-model="form.deadline" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" placeholder="北京时间，服务器校验" style="width:100%" /></el-form-item>
+        <el-form-item label="截止时间"><el-date-picker v-model="form.deadline" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" placeholder="按所在时区选择，以北京时间保存" style="width:100%" /></el-form-item>
       </el-form>
       <p class="hint">发布即开始，名单和截止时间固定。新入班学生不会补入旧任务；移班学生保留已分配任务。空班级不能发布。</p>
       <template #footer><el-button :disabled="publishing" @click="publishVisible=false">取消</el-button><el-button type="primary" :loading="publishing" @click="onPublish">立即发布</el-button></template>
@@ -123,12 +123,20 @@ function openPublish() {
   Object.assign(form,{title:'',classId:null,deadline:''}); publishVisible.value=true; searchClasses('')
 }
 function closePublish(done) { if (!publishing.value) done() }
+// 选择器按浏览器所在时区取值，服务器按北京时间保存；提交前换算，避免非东八区教师发布的截止时间偏移。
+function toBeijingTime(value) {
+  const [y,mo,d]=value.split(' ')[0].split('-').map(Number)
+  const [h,mi,s]=value.split(' ')[1].split(':').map(Number)
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(y,mo-1,d,h,mi,s))
+  const get=(type)=>parts.find((part)=>part.type===type).value
+  return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}:${get('second')}`
+}
 async function onPublish() {
   if (publishing.value) return
   if (!form.title.trim() || !form.classId || !form.deadline) { ElMessage.warning('请填写任务名称、班级和截止时间'); return }
   publishing.value=true
   try {
-    await publishScreeningTask({...form,title:form.title.trim()})
+    await publishScreeningTask({...form,title:form.title.trim(),deadline:toBeijingTime(form.deadline)})
     publishVisible.value=false; ElMessage.success('任务已发布'); await loadTasks(1)
   } catch { /* 保留表单供核对；失败原因由请求拦截器提示。 */ }
   finally { publishing.value=false }
