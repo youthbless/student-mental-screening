@@ -36,7 +36,7 @@ public class ScaleBatchService {
         consentService.requireAgreed(userId);
         String normalized = BatchIds.normalize(batchId);
         taskService.requireAssigned(userId, normalized);
-        List<ScaleRecord> records = batchRecords(userId, normalized);
+        List<ScaleRecord> records = scaleRecordMapper.selectBatchRecords(userId, normalized);
         ScreeningBatchVO vo = new ScreeningBatchVO();
         vo.setBatchId(normalized);
         vo.setRecords(records.stream().map(AssessmentViewFactory::scaleResult).toList());
@@ -58,10 +58,4 @@ public class ScaleBatchService {
         return vo;
     }
 
-    private List<ScaleRecord> batchRecords(Long userId, String batchId) {
-        return scaleRecordMapper.selectList(new LambdaQueryWrapper<ScaleRecord>()
-                .eq(ScaleRecord::getUserId, userId)
-                .eq(ScaleRecord::getBatchId, batchId)
-                .orderByAsc(ScaleRecord::getId));
-    }
 }

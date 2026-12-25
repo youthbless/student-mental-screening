@@ -165,7 +165,7 @@ def verify():
     browser_tasks=[publish(a,c1,f'浏览器联调任务 {index:02d}') for index in range(1,23)]
     check(get('/student/tasks',student,page=3)['total']==23 and get('/teacher/tasks',a,page=3)['total']==23,'S02/T02: real task list spans three pages for browser pagination verification')
     fixture=dict(taskId=task,classId=c1,secondClassId=c2,studentId=accounts['student-a']['id'],reportId=report['id'],password=v.ADMIN_PASSWORD,
-        browserTaskId=browser_tasks[-1],riskId=rid,knowledgeId=kid,resourceId=resource_id,accounts={name:row['id'] for name,row in accounts.items()},note='虚构隔离验收，无医学有效性或真实资料核实含义')
+        batchId=bid,browserTaskId=browser_tasks[-1],riskId=rid,knowledgeId=kid,resourceId=resource_id,accounts={name:row['id'] for name,row in accounts.items()},note='虚构隔离验收，无医学有效性或真实资料核实含义')
     (h.RUN/'ui-fixture.json').write_text(json.dumps(fixture,ensure_ascii=False,indent=2),encoding='utf-8')
 
 v.verify=setup;v.verify_api=verify

@@ -37,6 +37,7 @@ class ScaleBatchServiceTest {
     @BeforeEach
     void setUp() {
         scales = mock(ScaleRecordMapper.class);
+        doCallRealMethod().when(scales).selectBatchRecords(any(), any());
         assessments = mock(AssessmentMapper.class);
         tasks = mock(ScreeningTaskService.class);
         service = new ScaleBatchService(scales, assessments, mock(ConsentService.class), tasks);

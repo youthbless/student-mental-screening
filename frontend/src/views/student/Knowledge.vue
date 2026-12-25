@@ -163,6 +163,11 @@ async function onAsk() {
     knowledgeMessages.value.push(withKnowledgeId({ role: 'ASSISTANT', ...result }))
     scrollKnowledgeBottom()
   } catch (e) {
+    if (e.businessCode === 1001) {
+      consentAgreed.value = false
+      clearKnowledge()
+      return
+    }
     knowledgeMessages.value.push(withKnowledgeId({
       role: 'ASSISTANT',
       answer: '请求失败，请稍后重试；如遇紧急情况，请前往「危机资源」页获取帮助。',

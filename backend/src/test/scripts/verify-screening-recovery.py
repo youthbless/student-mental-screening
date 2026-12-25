@@ -120,6 +120,20 @@ def verify(page, password):
     expect(page.get_by_text(safety_message, exact=False)).to_have_count(0)
     results.append(dict(case="UI-R06", passed=True, path=page.url))
 
+    # 从任务报告切换到另一份历史报告，刷新后仍应看到选中的安全提示。
+    page.get_by_role("button", name="查看详情").first.click()
+    page.wait_for_url("**/student/report?assessmentId=*")
+    expect(page.get_by_text(safety_message, exact=False)).to_be_visible()
+    page.reload()
+    expect(page.get_by_text(safety_message, exact=False)).to_be_visible()
+    results.append(dict(case="UI-R08", passed=True, path=page.url))
+
+    page.get_by_text("心理陪伴", exact=True).click()
+    page.get_by_placeholder("和我说说你的感受吧…").fill("虚构聊天确认框测试")
+    page.get_by_role("button", name="发送", exact=True).click()
+    page.get_by_role("button", name="清空记录").click()
+    confirm = page.get_by_role("button", name="清空", exact=True)
+    expect(confirm).to_be_visible()
     other_tab = page.context.new_page()
     other_tab.goto(BASE + "/login")
     other_tab.get_by_placeholder("用户名").fill("student-c")
@@ -127,12 +141,17 @@ def verify(page, password):
     other_tab.get_by_role("button", name="登录").click()
     other_tab.wait_for_url("**/student/consent")
     page.wait_for_url("**/login")
+    expect(confirm).to_have_count(0)
     other_tab.get_by_text("已审核知识", exact=True).click()
     expect(other_tab.get_by_role("heading", name="已审核知识")).to_be_visible()
     expect(other_tab.get_by_text("虚构考试压力修订", exact=True)).to_be_visible()
     other_tab.get_by_text("心理陪伴", exact=True).click()
     other_tab.wait_for_url("**/student/consent")
     results.append(dict(case="UI-R07", passed=True, old_tab=page.url, new_tab=other_tab.url))
+    page.go_back()
+    page.wait_for_url("**/student/consent")
+    expect(confirm).to_have_count(0)
+    results.append(dict(case="UI-R09", passed=True, path=page.url))
     return results
 
 

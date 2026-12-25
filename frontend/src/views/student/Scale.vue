@@ -29,6 +29,9 @@
           <div v-if="!intakeLocked || !intakeSaved" class="intake-actions"><el-button type="primary" :loading="savingIntake" :disabled="!intake.adultConfirmed || task.closed" @click="saveIntake">{{ intakeSaved ? '保存补充信息' : '保存并进入量表' }}</el-button></div>
         </el-form>
         <div v-if="intakeSaved" class="intake-actions">
+          <p class="saved-summary">授权后，教师看到的是已保存的摘要。{{ savedSummaryText }}
+            <strong v-if="intake.duration !== storedIntake.duration || intake.impact !== storedIntake.impact">当前修改尚未保存。若要共享新内容，请先保存补充信息。</strong>
+          </p>
           <span>{{ savedShareSummary ? '本任务已授权共享持续时间／生活影响摘要' : '本任务未授权共享摘要' }}</span>
           <span v-if="intake.shareSummary !== savedShareSummary">共享设置待保存</span>
           <el-button :loading="sharing" :disabled="savingIntake || submitting" @click="toggleSharing">{{ savedShareSummary ? '撤回本任务共享' : '授权共享本任务摘要' }}</el-button>
@@ -85,7 +88,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getScaleQuestions, submitScale, getScreeningBatch, getStudentTask, getScreeningIntake, saveScreeningIntake, setScreeningSharing } from '@/api'
 
-import { DURATION_OPTIONS, IMPACT_OPTIONS, HELP_OPTIONS } from '@/utils/screening'
+import { DURATION_OPTIONS, IMPACT_OPTIONS, HELP_OPTIONS, contextText } from '@/utils/screening'
 
 const router=useRouter(), route=useRoute()
 const type=ref('PHQ9'), questions=ref([]), answers=ref([])
@@ -94,10 +97,12 @@ const batchId=ref(''), completedTypes=ref([]), task=ref(null)
 const safetyConcern = ref(false)
 const intake=reactive({narrative:'',duration:'NOT_PROVIDED',impact:'NOT_PROVIDED',helpSeeking:'NOT_PROVIDED',adultConfirmed:false,shareSummary:false})
 const intakeSaved=ref(false), intakeLocked=ref(false), savingIntake=ref(false), sharing=ref(false)
-const storedIntake=ref('')
-const savedShareSummary = computed(() => storedIntake.value ? JSON.parse(storedIntake.value)[5] : false)
-const intakeSignature=()=>JSON.stringify([intake.narrative,intake.duration,intake.impact,intake.helpSeeking,intake.adultConfirmed,intake.shareSummary])
-const intakeDirty=computed(()=>intakeSaved.value && intakeSignature()!==storedIntake.value)
+const intakeFields = Object.keys(intake)
+const storedIntake = ref(null)
+const savedShareSummary = computed(() => storedIntake.value?.shareSummary ?? false)
+const savedSummaryText = computed(() =>
+  `持续时间为${contextText('duration', storedIntake.value.duration)}，生活影响为${contextText('impact', storedIntake.value.impact)}。`)
+const intakeDirty = computed(() => intakeSaved.value && intakeFields.some(key => intake[key] !== storedIntake.value[key]))
 const batchComplete=computed(()=>completedTypes.value.length===2)
 const canAnswer=computed(()=>!!task.value && intakeSaved.value && !intakeDirty.value && !task.value.closed && !batchComplete.value && !loadError.value)
 const answeredCount=computed(()=>answers.value.filter(a=>a!==null && a!==undefined).length)
@@ -131,7 +136,7 @@ async function initialize() {
     const [batch, saved]=await Promise.all([getScreeningBatch(detail.batchId),getScreeningIntake(detail.id)])
     if (gen!==generation) return
     task.value=detail; batchId.value=detail.batchId
-    Object.assign(intake,saved); intakeSaved.value=saved.saved; intakeLocked.value=saved.locked; storedIntake.value=intakeSignature()
+    Object.assign(intake,saved); intakeSaved.value=saved.saved; intakeLocked.value=saved.locked; storedIntake.value=saved
     completedTypes.value=batch.records.map(r=>r.scaleType)
     safetyConcern.value = batch.safetyConcern === true
     type.value=completedTypes.value.includes('PHQ9')?'GAD7':'PHQ9'
@@ -192,7 +197,7 @@ async function saveIntake() {
   try {
     const saved=await saveScreeningIntake(task.value.id,{...intake})
     if (gen!==generation) return
-    Object.assign(intake,saved); intakeSaved.value=saved.saved; intakeLocked.value=saved.locked; storedIntake.value=intakeSignature()
+    Object.assign(intake,saved); intakeSaved.value=saved.saved; intakeLocked.value=saved.locked; storedIntake.value=saved
     ElMessage.success('补充信息已保存')
     if (!questions.value.length) await loadQuestions()
   } catch { /* 保留填写内容；错误由请求拦截器提示。 */ }
@@ -208,7 +213,7 @@ async function toggleSharing() {
     if (gen!==generation) return
     intake.shareSummary=next
     // 授权请求只保存共享字段，不能把其他未保存草稿误标为已保存。
-    const saved=JSON.parse(storedIntake.value); saved[5]=next; storedIntake.value=JSON.stringify(saved)
+    storedIntake.value.shareSummary = next
     ElMessage.success(next?'已授权本任务摘要共享':'已撤回本任务摘要共享')
   } catch { /* 未确认成功时保留原状态。 */ }
   finally { sharing.value=false }
@@ -222,6 +227,7 @@ onBeforeUnmount(()=>{ generation++; questionSeq++ })
 .intake { margin:20px 0; padding:16px; background:#f7f9fc; border-radius:8px; }
 .intake .el-select { width:100%; }
 .intake-actions { display:flex; align-items:center; gap:12px; margin-top:16px; flex-wrap:wrap; }
+.saved-summary { width:100%; margin:0; line-height:1.6; }
 .hint { color:#606266; font-size:13px; line-height:1.7; }
 .batch-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
 .head {

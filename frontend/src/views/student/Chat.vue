@@ -39,7 +39,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick } from 'vue'
+import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { sendChat, getChatHistory, clearChatHistory } from '@/api'
 
@@ -137,6 +137,7 @@ async function onLoadMore() {
 
 async function onClear() {
   if (clearing.value) return
+  const generation = chatGeneration
   clearing.value = true
   try {
     await ElMessageBox.confirm('确定要清空全部聊天记录吗？此操作不可恢复。', '提示', {
@@ -144,6 +145,7 @@ async function onClear() {
       confirmButtonText: '清空',
       cancelButtonText: '取消'
     })
+    if (generation !== chatGeneration) return
     await clearChatHistory()
     chatGeneration += 1
     messages.value = []
@@ -180,6 +182,11 @@ async function loadHistory() {
 }
 
 onMounted(loadHistory)
+onBeforeUnmount(() => {
+  // 确认框挂在 body 下，切号或离开页面时一并关闭并作废旧确认。
+  chatGeneration++
+  if (clearing.value) ElMessageBox.close()
+})
 </script>
 
 <style scoped>

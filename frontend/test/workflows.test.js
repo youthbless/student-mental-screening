@@ -117,7 +117,7 @@ async function loadScript(path, options = {}) {
     pinia: { defineStore },
     'element-plus': {
       ElMessage: { success() {}, warning() {}, error() {} },
-      ElMessageBox: { confirm: options.confirm ?? (async () => {}) }
+      ElMessageBox: { confirm: options.confirm ?? (async () => {}), close: options.closeMessageBox ?? (() => {}) }
     }
   }
   const context = vm.createContext({ console, sessionStorage, crypto: webcrypto, Date, TextEncoder, URL,
@@ -1186,6 +1186,22 @@ test('聊天在另一标签页被清空后重新读取且不恢复旧输入', as
   assert.equal(h.bindings.messages.value.length, 0)
 })
 
+test('切号离开聊天页会关闭清空弹框，旧确认即使迟到也不请求删除', async () => {
+  const pending = deferred()
+  let closed = false, deletes = 0
+  const h = await loadScript('views/student/Chat.vue', {
+    confirm: () => pending.promise,
+    closeMessageBox: () => { closed = true },
+    api: { clearChatHistory: async () => { deletes++ } }
+  })
+  const clearing = h.bindings.onClear()
+  h.unmount()
+  pending.resolve()
+  await clearing
+  assert.equal(deletes, 0)
+  assert.equal(closed, true)
+})
+
 test('清空请求期间禁止发送新消息', async () => {
   const started = deferred(), clearing = deferred()
   let sends = 0
@@ -1205,6 +1221,22 @@ test('清空请求期间禁止发送新消息', async () => {
   await request
   assert.equal(h.bindings.messages.value.length, 0)
   assert.equal(h.bindings.clearing.value, false)
+})
+
+test('知识提问收到同意失效后转为只读，仍保留可浏览的条目', async () => {
+  const h = await loadScript('views/student/Knowledge.vue', { api: {
+    getConsent: async () => ({ agreed: true }),
+    searchKnowledge: async () => [{ articleId: 1 }],
+    askKnowledge: async () => { throw Object.assign(new Error('需同意'), { businessCode: 1001 }) }
+  } })
+  await h.mount()
+  const ui = h.bindings
+  ui.knowledgeInput.value = '问题'
+  await ui.onAsk()
+  assert.equal(ui.consentAgreed.value, false)
+  assert.equal(ui.knowledgeMessages.value.length, 0)
+  assert.equal(ui.entries.value.length, 1)
+  assert.equal(ui.knowledgeSending.value, false)
 })
 
 test('知识页后发起的搜索优先，旧关键词的结果不覆盖', async () => {
@@ -1373,6 +1405,25 @@ test('未提供和不愿回答不被报告解释为没有影响或不需帮助',
 })
 
 
+test('共享预览使用已保存的两项，单独授权保留修改中的摘要', async () => {
+  const h = await loadScript('views/student/Scale.vue', { api: {
+    ...taskApi,
+    getScreeningIntake: async () => ({ ...savedIntake, impact: 'SEVERE', duration: 'UNSURE' }),
+    setScreeningSharing: async () => {},
+    saveScreeningIntake: async (_id, draft) => ({ ...draft })
+  } })
+  await h.mount()
+  const ui = h.bindings
+  ui.intake.impact = 'NONE'
+  assert.match(ui.savedSummaryText.value, /不确定.*严重影响/)
+  await ui.toggleSharing()
+  assert.equal(ui.savedShareSummary.value, true)
+  assert.match(ui.savedSummaryText.value, /严重影响/)
+  assert.equal(ui.intake.impact, 'NONE')
+  await ui.saveIntake()
+  assert.match(ui.savedSummaryText.value, /没有明显影响/)
+})
+
 test('共享请求期间的其他草稿不会被误标为已保存',async()=>{
   const pending=deferred()
   const h=await loadScript('views/student/Scale.vue',{api:{...taskApi,setScreeningSharing:async()=>pending.promise}})
@@ -1406,10 +1457,26 @@ test('任务截止且补充信息有草稿时仍可按已保存授权状态切�
 })
 
 
+test('历史详情用报告 ID 替换批次定位，刷新还原所选报告并可切回最新', async () => {
+  const h = await loadScript('views/student/Report.vue', { route: { query: { batchId: fixedBatch } } })
+  await h.bindings.showReport(22)
+  const target = h.navigations[0]
+  assert.equal(target.query.assessmentId, '22')
+  assert.equal(target.query.batchId, undefined)
+  const refreshed = await loadScript('views/student/Report.vue', {
+    route: target, api: { getAssessment: async id => ({ id }) }
+  })
+  await refreshed.mount()
+  assert.equal(refreshed.bindings.latest.value.id, '22')
+  await refreshed.bindings.loadLatest()
+  assert.equal(refreshed.navigations[0].path, '/student/report')
+  assert.equal(refreshed.navigations[0].query, undefined)
+})
+
 test('报告详情只展示最后选择的结果，旧安全提示不能迟到覆盖',async()=>{
   const a=deferred(),b=deferred()
   const h=await loadScript('views/student/Report.vue',{api:{getAssessment:id=>id===1?a.promise:b.promise}})
-  const first=h.bindings.showReport(1),second=h.bindings.showReport(2)
+  const first=h.bindings.loadRouteReport(null,1),second=h.bindings.loadRouteReport(null,2)
   b.resolve({id:2,safetyConcern:true});await second;a.resolve({id:1,safetyConcern:false});await first
   assert.equal(h.bindings.latest.value.id,2);assert.equal(h.bindings.latest.value.safetyConcern,true)
 })

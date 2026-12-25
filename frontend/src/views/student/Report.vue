@@ -126,22 +126,28 @@ async function loadDetail(fetchReport, isLatest) {
   } catch { if (requestId===detailRequest) detailError.value=true }
   finally { if (requestId===detailRequest) loading.value=false }
 }
-// 地址里仍带着旧批次时先移除它，由路由监听加载最新报告，保证刷新后显示的仍是最新报告。
-async function loadLatest() {
-  if (route.query?.batchId) return router.replace({ path: '/student/report' })
-  return loadDetail(()=>getLatestAssessment(),true)
+function loadLatest() {
+  return router.replace({ path: '/student/report' })
 }
-async function showReport(id) { return loadDetail(()=>getAssessment(id),false) }
+function showReport(id) {
+  return router.push({ path: '/student/report', query: { assessmentId: String(id) } })
+}
 
-async function loadRouteReport(batchId) {
-  if (!batchId) return loadLatest()
+async function loadRouteReport(batchId, assessmentId) {
+  if (assessmentId != null) {
+    return loadDetail(() => {
+      if (!/^[1-9]\d*$/.test(assessmentId)) throw new Error('报告编号无效')
+      return getAssessment(assessmentId)
+    }, false)
+  }
+  if (!batchId) return loadDetail(getLatestAssessment, true)
   return loadDetail(async () => {
     const batch = await getScreeningBatch(batchId)
     return batch.assessmentId ? getAssessment(batch.assessmentId) : null
   }, false)
 }
 
-watch(() => route.query?.batchId, loadRouteReport, { immediate: true })
+watch(() => route.query, (query) => loadRouteReport(query?.batchId, query?.assessmentId), { immediate: true })
 onMounted(loadHistory)
 onBeforeUnmount(()=>{ detailRequest++; historyRequest++ })
 </script>

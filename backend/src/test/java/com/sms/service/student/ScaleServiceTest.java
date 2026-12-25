@@ -70,6 +70,7 @@ class ScaleServiceTest {
     @BeforeEach
     void setUp() {
         scales = mock(ScaleRecordMapper.class);
+        doCallRealMethod().when(scales).selectBatchRecords(any(), any());
         assessments = mock(AssessmentMapper.class);
         risks = mock(RiskRecordMapper.class);
         users = mock(UserMapper.class);
@@ -233,6 +234,14 @@ class ScaleServiceTest {
     void withdrawnConsentRejectsBeforeAnyDataQuery() {
         doThrow(new BizException(ResultCode.CONSENT_REQUIRED)).when(consent).requireAgreed(7L);
         assertThrows(BizException.class, () -> service.submit(7L, request("PHQ9", Collections.nCopies(9, 0))));
+        verifyNoInteractions(scales, users, assessments, risks, llm);
+    }
+
+    @Test
+    void missingBatchRejectsBeforePersistence() {
+        var req = request("PHQ9", Collections.nCopies(9, 0));
+        req.setBatchId(null);
+        assertEquals(400, assertThrows(BizException.class, () -> service.submit(7L, req)).getCode());
         verifyNoInteractions(scales, users, assessments, risks, llm);
     }
 

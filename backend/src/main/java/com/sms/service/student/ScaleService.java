@@ -161,7 +161,7 @@ public class ScaleService {
         consentService.requireAgreed(userId);
         taskService.requireOpen(userId, batchId);
         ScreeningIntake intake = intakeService.requireSaved(userId,batchId);
-        List<ScaleRecord> batchRecords = batchRecords(userId, batchId);
+        List<ScaleRecord> batchRecords = scaleRecordMapper.selectBatchRecords(userId, batchId);
         if (batchRecords.stream().anyMatch(r -> type.name().equals(r.getScaleType()))) {
             throw new BizException(ResultCode.BAD_REQUEST.getCode(), "本任务已提交该量表，请勿重复提交");
         }
@@ -268,13 +268,6 @@ public class ScaleService {
                 throw new BizException(ResultCode.BAD_REQUEST.getCode(), "作答分值须在 0-3 之间");
             }
         }
-    }
-
-    private List<ScaleRecord> batchRecords(Long userId, String batchId) {
-        return scaleRecordMapper.selectList(new LambdaQueryWrapper<ScaleRecord>()
-                .eq(ScaleRecord::getUserId, userId)
-                .eq(ScaleRecord::getBatchId, batchId)
-                .orderByAsc(ScaleRecord::getId));
     }
 
     /** 旧明文作答原样使用；密文必须能用该学生的密钥解开，避免把损坏数据当成空作答。 */

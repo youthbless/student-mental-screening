@@ -34,7 +34,7 @@
 | `GET /api/teacher/tasks` | 查负责班级任务，可按 `classId` 筛选 |
 | `GET /api/student/tasks` · `GET /api/student/tasks/{id}` | 学生查本人任务及固定批次 |
 
-`deadline` 格式为 `yyyy-MM-dd HH:mm:ss`，页面按北京时间填写。
+`deadline` 格式为 `yyyy-MM-dd HH:mm:ss`。教师按浏览器所在时区选择截止时间，页面提交前自动转为北京时间。任务列表按北京时间显示。
 
 <a name="screening-tasks--升级与验证"></a>
 
